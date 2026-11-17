@@ -12,7 +12,7 @@ import { getAdapter, repos } from '../../data/index.js';
 import { getSettings } from '../../data/settings.js';
 import { emptyState } from '../../components/states.js';
 import { dateField, enhanceDateFields } from '../../components/date-field.js';
-import { can, isAdmin } from '../../core/permissions.js';
+import { can, isAdmin, seesFinanceHistory } from '../../core/permissions.js';
 import { getPref, setPref } from '../../core/prefs.js';
 import { currentUser } from '../../core/session.js';
 import { cardVisible } from '../../core/dashboard-cards.js';
@@ -133,7 +133,10 @@ export default {
     const dayHref = (d) => (d === today ? '#/' : href('/', {}, { day: d }));
     const clinic = getSettings('clinic');
     let me = null;
-    const show = (key) => cardVisible(key, me);
+    // Money cards follow the day shown: only today's, unless this user may see other periods.
+    const MONEY = new Set(['collections', 'net', 'invoices']);
+    const history = seesFinanceHistory();
+    const show = (key) => cardVisible(key, me) && (!MONEY.has(key) || day === today || history);
     const weekAgo = addDays(day, -7);
     let filter = 'all';
 
@@ -240,8 +243,8 @@ export default {
               <div class="kpi__foot">${d.appts.some((a) => a.status === 'arrived') ? html`<span class="delta delta--up">${digits(d.appts.filter((a) => a.status === 'arrived').length)} في الانتظار</span>` : ''}<span class="kpi__meta">${d.appts.filter((a) => a.status === 'done').length ? tr`انتهى ${digits(d.appts.filter((a) => a.status === 'done').length)}` : 'اضغط للتقويم'}</span></div>
             </div>
           </article>` : ''}
-          ${show('collections') ? kpi({ key: 'collections', icon: 'banknote', tone: 'lime', label: tr`مدفوعات ${word}`, value: money(d.collections), meta: html`${deltaPill(d.collectionsPrev, d.collections)}<span class="kpi__meta">${digits(d.paymentsCount)} عملية دفع · <a href="#/billing?tab=closing">إقفال اليومية</a></span>` }) : ''}
-          ${show('net') ? kpi({ key: 'net', icon: 'trending-up', tone: 'success', label: tr`صافي ${word}`, value: money(d.net), meta: html`${deltaPill(d.netPrev, d.net)}<span class="kpi__meta">مصروفات ${formatMoney(d.expenses)} · <a href="#/reports">تقارير الشهر</a></span>` }) : ''}
+          ${show('collections') ? kpi({ key: 'collections', icon: 'banknote', tone: 'lime', label: tr`مدفوعات ${word}`, value: money(d.collections), meta: html`${history ? deltaPill(d.collectionsPrev, d.collections) : ''}<span class="kpi__meta">${digits(d.paymentsCount)} عملية دفع · <a href="#/billing?tab=closing">إقفال اليومية</a></span>` }) : ''}
+          ${show('net') ? kpi({ key: 'net', icon: 'trending-up', tone: 'success', label: tr`صافي ${word}`, value: money(d.net), meta: html`${history ? deltaPill(d.netPrev, d.net) : ''}<span class="kpi__meta">مصروفات ${formatMoney(d.expenses)}${can('reports') ? html` · <a href="#/reports">تقارير الشهر</a>` : ''}</span>` }) : ''}
           ${show('newPatients') ? kpi({ key: 'newPatients', icon: 'user-round', tone: 'info', label: tr`مرضى جدد ${word}`, value: digits(d.newPatients), meta: html`${deltaPill(d.newPrev, d.newPatients)}<span class="kpi__meta"><a href="#/patients">عرض المرضى</a></span>` }) : ''}
 
           ${show('patientsList') ? html`<section class="card ${show('invoices') ? 'span-8' : 'span-12'}" aria-labelledby="today-title" data-dash="patientsList">
@@ -263,7 +266,7 @@ export default {
 
           ${show('trend') ? html`<section class="card ${show('alerts') ? 'span-8' : 'span-12'}" aria-labelledby="trend-title">
             <div class="card__header"><div class="card__heading"><h2 class="card__title" id="trend-title">المقبوضات والمصروفات — آخر 12 شهرًا</h2>
-              <p class="card__subtitle">مرّر على العمود لرؤية القيم · <a href="#/reports?tab=finance&preset=last12">التقرير الكامل</a></p></div></div>
+              <p class="card__subtitle">مرّر على العمود لرؤية القيم${can('reports') ? html` · <a href="#/reports?tab=finance&preset=last12">التقرير الكامل</a>` : ''}</p></div></div>
             <div class="card__body"><div class="chart-box" id="trend-chart"></div></div>
           </section>` : ''}
 

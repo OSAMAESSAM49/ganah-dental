@@ -5,7 +5,7 @@ import { initials } from '../../core/text.js';
 import { formatDateTime, digits } from '../../core/format.js';
 import { validate, required } from '../../core/validate.js';
 import { currentUser } from '../../core/session.js';
-import { ADMIN_ROLE_ID, effectivePermissions, diffOverrides, countOverrides } from '../../core/permissions.js';
+import { ADMIN_ROLE_ID, effectivePermissions, diffOverrides, countOverrides, rolePermissions } from '../../core/permissions.js';
 import { onEvent } from '../../core/bus.js';
 import { mountTable, searchRows } from '../../components/table.js';
 import { openModal, confirmDialog } from '../../components/modal.js';
@@ -178,7 +178,7 @@ async function openUserDialog(user, roles) {
         </summary>
         <div class="card__body stack" style="padding-block-start: 0">
           <div class="legend"><span class="legend__item"><span class="legend__swatch"></span> مختلفة عن صلاحيات الدور</span></div>
-          ${permissionGrid({ value: effectivePermissions(role, { permOverrides: overrides }), base: role?.permissions, caption: 'صلاحيات المستخدم' })}
+          ${permissionGrid({ value: effectivePermissions(role, { permOverrides: overrides }), base: role ? rolePermissions(role) : undefined, caption: 'صلاحيات المستخدم' })}
           <button type="button" class="btn btn--ghost btn--sm" data-reset-overrides style="align-self:flex-start">${ico('refresh-cw', { size: 16 })} إرجاع لصلاحيات الدور</button>
         </div>
       </details>`;

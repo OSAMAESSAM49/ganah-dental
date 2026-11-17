@@ -7,13 +7,13 @@ import { can } from './permissions.js';
 /** @type {{ key: string, label: string, module: string }[]} */
 export const DASHBOARD_CARDS = [
   { key: 'appointments', label: 'مواعيد اليوم', module: 'appointments' },
-  { key: 'collections', label: 'مدفوعات اليوم', module: 'billing' },
-  { key: 'net', label: 'صافي اليوم', module: 'billing' },
+  { key: 'collections', label: 'مدفوعات اليوم', module: 'finance' },
+  { key: 'net', label: 'صافي اليوم', module: 'finance' },
   { key: 'newPatients', label: 'مرضى جدد', module: 'patients' },
-  { key: 'invoices', label: 'فواتير اليوم', module: 'billing' },
+  { key: 'invoices', label: 'فواتير اليوم', module: 'finance' },
   { key: 'patientsList', label: 'قائمة مرضى اليوم', module: 'appointments' },
   { key: 'alerts', label: 'يحتاج انتباهك', module: 'dashboard' },
-  { key: 'trend', label: 'رسم المقبوضات والمصروفات (12 شهرًا)', module: 'billing' },
+  { key: 'trend', label: 'رسم المقبوضات والمصروفات (12 شهرًا)', module: 'financeHistory' },
   { key: 'system', label: 'حالة النظام', module: 'dashboard' },
 ];
 

@@ -8,7 +8,7 @@
 import { repos } from '../data/index.js';
 import { hashSecret } from '../core/crypto.js';
 import { currentUser } from '../core/session.js';
-import { ADMIN_ROLE_ID, MODULES, emptyMatrix } from '../core/permissions.js';
+import { ADMIN_ROLE_ID, MODULES, emptyMatrix, rolePermissions } from '../core/permissions.js';
 import { normalizeUsername, validatePassword, validateUsername, validatePin, cleanPin, AuthError, reloadSessionPermissions } from './auth.js';
 import { logEvent } from './audit.js';
 
@@ -137,7 +137,7 @@ export async function createRole({ name, copyFrom }) {
   const roles = await repos.roles.list();
   if (roles.some((r) => r.name.trim() === name.trim())) throw new RuleError('يوجد دور بنفس الاسم');
   const source = copyFrom ? roles.find((r) => r.id === copyFrom) : null;
-  const permissions = source && source.id !== ADMIN_ROLE_ID ? structuredClone(source.permissions) : emptyMatrix();
+  const permissions = source && source.id !== ADMIN_ROLE_ID ? rolePermissions(source) : emptyMatrix();
   return repos.roles.create({ name: name.trim(), system: false, color: 'primary', permissions });
 }
 

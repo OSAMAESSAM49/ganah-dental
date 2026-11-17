@@ -2,7 +2,7 @@
 import { html, ico, render, on, formData, showFieldErrors } from '../../core/dom.js';
 import { digits } from '../../core/format.js';
 import { setLeaveGuard } from '../../core/router.js';
-import { ADMIN_ROLE_ID } from '../../core/permissions.js';
+import { ADMIN_ROLE_ID, rolePermissions } from '../../core/permissions.js';
 import { permissionGrid, readPermissionGrid, enhancePermissionGrid } from '../../components/permission-grid.js';
 import { openModal, confirmDialog } from '../../components/modal.js';
 import { textField, selectField } from '../../components/form.js';
@@ -57,7 +57,7 @@ export async function renderTab({ body, actions, query, signal }) {
             </div>`}
           </div>
           <div class="card__body stack" id="grid-wrap">
-            ${role ? permissionGrid({ value: role.permissions, locked, caption: tr`صلاحيات ${role.name}` }) : ''}
+            ${role ? permissionGrid({ value: rolePermissions(role), locked, caption: tr`صلاحيات ${role.name}` }) : ''}
             <div class="row" id="role-savebar" hidden>
               <button type="button" class="btn btn--primary" data-save>${ico('save')} حفظ الصلاحيات</button>
               <button type="button" class="btn btn--ghost" data-discard>تجاهل التغييرات</button>

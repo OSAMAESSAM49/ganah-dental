@@ -6,7 +6,7 @@ import { html, ico, render, on } from '../../core/dom.js';
 import { formatMoney, formatDate, formatDateTime, digits, todayISO, parseDateInput, toISODate, toDate } from '../../core/format.js';
 import { PAYMENT_METHODS, INVOICE_STATUS } from '../../core/labels.js';
 import { normalizeArabic } from '../../core/text.js';
-import { can, ownsOrAdmin } from '../../core/permissions.js';
+import { can, ownsOrAdmin, seesFinanceHistory } from '../../core/permissions.js';
 import { href } from '../../core/router.js';
 import { onEvent } from '../../core/bus.js';
 import { repos } from '../../data/index.js';
@@ -36,8 +36,14 @@ const patientLink = (id, name) => html`<a href="${href('/patients/:id', { id }, 
 export default {
   title: 'الحسابات والفواتير',
   async render({ el, query, signal }) {
-    const tab = TABS.some(([k]) => k === query.tab) ? query.tab : 'invoices';
-    const st = { from: query.from ?? (tab === 'payments' ? todayISO() : monthStart()), to: query.to ?? todayISO(), status: query.status ?? '', q: '', day: query.day ?? todayISO(), inst: 'overdue' };
+    // Without «الأرقام المالية لأي فترة»: today only (no ranges, no clinic-wide balances).
+    const history = seesFinanceHistory();
+    const tabs = history ? TABS : TABS.filter(([k]) => k !== 'balances');
+    const tab = tabs.some(([k]) => k === query.tab) ? query.tab : 'invoices';
+    const today = todayISO();
+    const st = history
+      ? { from: query.from ?? (tab === 'payments' ? today : monthStart()), to: query.to ?? today, status: query.status ?? '', q: '', day: query.day ?? today, inst: 'overdue' }
+      : { from: today, to: today, status: query.status ?? '', q: '', day: today, inst: 'overdue' };
 
     render(el, html`
       <header class="page-header">
@@ -51,15 +57,16 @@ export default {
         </div>
       </header>
       <nav class="tabs" aria-label="أقسام الحسابات">
-        ${TABS.map(([k, label, icon]) => html`<a class="tab" href="${href('/billing', {}, { tab: k })}" aria-selected="${String(k === tab)}">${ico(icon, { size: 18 })} ${label}</a>`)}
+        ${tabs.map(([k, label, icon]) => html`<a class="tab" href="${href('/billing', {}, { tab: k })}" aria-selected="${String(k === tab)}">${ico(icon, { size: 18 })} ${label}</a>`)}
       </nav>
       <div id="bill-body"></div>`);
     const body = el.querySelector('#bill-body');
 
+    const todayOnly = () => html`<p class="badge badge--info" style="align-self: center">${ico('calendar-check', { size: 14 })} ${tr`اليوم فقط — ${formatDate(today)}`}</p>`;
     const rangeToolbar = (extra = '') => html`
       <div class="toolbar" style="align-items: flex-end">
-        ${dateField({ name: 'from', label: 'من', value: st.from })}
-        ${dateField({ name: 'to', label: 'إلى', value: st.to })}
+        ${history ? html`${dateField({ name: 'from', label: 'من', value: st.from })}
+        ${dateField({ name: 'to', label: 'إلى', value: st.to })}` : todayOnly()}
         ${extra}
       </div>`;
 
@@ -198,7 +205,7 @@ export default {
       const methods = Object.keys(PAYMENT_METHODS);
       render(body, html`
         <div class="toolbar" style="align-items: flex-end">
-          ${dateField({ name: 'day', label: 'اليوم', value: st.day })}
+          ${history ? dateField({ name: 'day', label: 'اليوم', value: st.day }) : todayOnly()}
           <div class="grow"></div>
           <button type="button" class="btn" data-print-closing>${ico('printer')} طباعة الإقفال</button>
         </div>
@@ -233,7 +240,7 @@ export default {
 
     body.addEventListener('change', (e) => {
       const t = /** @type {HTMLInputElement} */ (e.target);
-      if (['from', 'to', 'day'].includes(t.name)) {
+      if (history && ['from', 'to', 'day'].includes(t.name)) {
         const iso = parseDateInput(t.value);
         if (iso) { st[t.name] = iso; draw(); }
       }

@@ -4,7 +4,7 @@ import { formatMoney, toPiasters, piastersToInput, formatDate, digits, todayISO,
 import { normalizeDigits } from '../../core/text.js';
 import { monthLabel } from '../../core/time.js';
 import { PAYMENT_METHODS } from '../../core/labels.js';
-import { can } from '../../core/permissions.js';
+import { can, seesFinanceHistory } from '../../core/permissions.js';
 import { href } from '../../core/router.js';
 import { onEvent } from '../../core/bus.js';
 import { repos } from '../../data/index.js';
@@ -106,7 +106,10 @@ async function showReceipt(mediaId) {
 export default {
   title: 'المصروفات',
   async render({ el, query, signal }) {
-    const tab = TABS.some(([k]) => k === query.tab) ? query.tab : 'list';
+    // Without «الأرقام المالية لأي فترة»: today's expenses only, no monthly figures.
+    const history = seesFinanceHistory();
+    const tabs = history ? TABS : TABS.filter(([k]) => k !== 'recurring');
+    const tab = tabs.some(([k]) => k === query.tab) ? query.tab : 'list';
     const st = { month: /^\d{4}-\d{2}$/.test(query.month ?? '') ? query.month : todayISO().slice(0, 7), category: '' };
     const perm = { create: can('expenses', 'create'), edit: can('expenses', 'edit'), del: can('expenses', 'delete') };
     await generateRecurringExpenses();
@@ -116,31 +119,31 @@ export default {
         <div class="page-header__text"><h1 class="page-header__title">المصروفات</h1><p class="page-header__sub">كل ما تصرفه العيادة، لحساب صافي الربح</p></div>
         <div class="page-header__actions">${perm.create ? html`<button type="button" class="btn btn--primary" data-new>${ico('plus')} مصروف جديد</button>` : ''}</div>
       </header>
-      <nav class="tabs" aria-label="أقسام المصروفات">${TABS.map(([k, label, icon]) => html`<a class="tab" href="${href('/expenses', {}, { tab: k })}" aria-selected="${String(k === tab)}">${ico(icon, { size: 18 })} ${label}</a>`)}</nav>
+      <nav class="tabs" aria-label="أقسام المصروفات">${tabs.map(([k, label, icon]) => html`<a class="tab" href="${href('/expenses', {}, { tab: k })}" aria-selected="${String(k === tab)}">${ico(icon, { size: 18 })} ${label}</a>`)}</nav>
       <div id="ex-body"></div>`);
     const body = el.querySelector('#ex-body');
     const current = { rows: [], recurring: [], cats: [] }; // what the active tab rendered
 
     const listTab = async () => {
-      const [from, to] = monthRange(st.month);
-      const [cats, rows, revenue] = await Promise.all([listCategories(), listExpenses(from, to), can('billing', 'view') ? revenueBetween(from, to) : null]);
+      const [from, to] = history ? monthRange(st.month) : [todayISO(), todayISO()];
+      const [cats, rows, revenue] = await Promise.all([listCategories(), listExpenses(from, to), can('finance') ? revenueBetween(from, to) : null]);
       const catName = Object.fromEntries(cats.map((c) => [c.id, c.name]));
       const shown = rows.filter((e) => !st.category || e.categoryId === st.category);
       const total = rows.reduce((n, e) => n + e.amount, 0);
       const byCat = cats.map((c) => [c, rows.filter((e) => e.categoryId === c.id).reduce((n, e) => n + e.amount, 0)]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
       render(body, html`
         <div class="toolbar">
-          <div class="row" style="gap: var(--sp-1)">
+          ${history ? html`<div class="row" style="gap: var(--sp-1)">
             <button type="button" class="icon-btn" data-month="-1" aria-label="الشهر السابق">${ico('chevron-right')}</button>
             <strong style="min-inline-size: 130px; text-align:center">${monthLabel(`${st.month}-01`)}</strong>
             <button type="button" class="icon-btn" data-month="1" aria-label="الشهر التالي">${ico('chevron-left')}</button>
-          </div>
+          </div>` : html`<span class="badge badge--info">${ico('calendar-check', { size: 14 })} ${tr`اليوم فقط — ${formatDate(todayISO())}`}</span>`}
           <div class="grow"></div>
           <select class="select input--pill" id="ex-cat" style="inline-size:auto" aria-label="التصنيف"><option value="">كل التصنيفات</option>${cats.map((c) => html`<option value="${c.id}" ${c.id === st.category ? 'selected' : ''}>${c.name}</option>`)}</select>
         </div>
         <div class="bento" style="margin-block-end: var(--sp-5)">
           <section class="card card--hero span-4"><div class="kpi">
-            <div class="kpi__head"><span class="kpi__icon">${ico('wallet', { size: 22 })}</span><span class="kpi__label">مصروفات الشهر</span></div>
+            <div class="kpi__head"><span class="kpi__icon">${ico('wallet', { size: 22 })}</span><span class="kpi__label">${history ? 'مصروفات الشهر' : 'مصروفات اليوم'}</span></div>
             <div class="kpi__value">${formatMoney(total, { currency: false })}<small>ج.م</small></div>
             ${revenue !== null ? html`<div class="kpi__foot"><span class="kpi__meta">الإيراد ${formatMoney(revenue)} · الصافي <strong>${formatMoney(revenue - total)}</strong></span></div>` : ''}
           </div></section>
@@ -148,7 +151,7 @@ export default {
             <div class="card__body">${byCat.length ? html`<div class="stack-sm">${byCat.map(([c, v]) => html`
               <button type="button" class="bar-row" data-cat="${c.id}"><span class="bar-row__label">${c.name}</span>
                 <span class="bar-row__track"><span class="bar-row__fill" style="inline-size:${Math.max(3, (v / byCat[0][1]) * 100)}%"></span></span>
-                <strong class="bar-row__value">${formatMoney(v)}</strong></button>`)}</div>` : html`<p class="muted">لا توجد مصروفات في هذا الشهر.</p>`}</div></section>
+                <strong class="bar-row__value">${formatMoney(v)}</strong></button>`)}</div>` : html`<p class="muted">${history ? 'لا توجد مصروفات في هذا الشهر.' : 'لا توجد مصروفات اليوم.'}</p>`}</div></section>
         </div>
         <div id="tbl"></div>`);
       mountTable(body.querySelector('#tbl'), {
