@@ -13,6 +13,7 @@ import { getSettings } from '../../data/settings.js';
 import { emptyState } from '../../components/states.js';
 import { dateField, enhanceDateFields } from '../../components/date-field.js';
 import { can, isAdmin, seesFinanceHistory } from '../../core/permissions.js';
+import { balanceMark, loadBalances } from '../../components/balance-mark.js';
 import { getPref, setPref } from '../../core/prefs.js';
 import { currentUser } from '../../core/session.js';
 import { cardVisible } from '../../core/dashboard-cards.js';
@@ -35,6 +36,7 @@ import { href, navigate } from '../../core/router.js';
 import { onEvent } from '../../core/bus.js';
 import { toastSuccess, toastError } from '../../components/toast.js';
 import { tr } from '../../core/i18n.js';
+import { ownPatientsOnly } from '../../data/scope.js';
 
 const QUICK = { arrived: APPT_ACTIONS.arrived, in_chair: APPT_ACTIONS.in_chair, done: APPT_ACTIONS.done };
 const INV_STATUS = Object.fromEntries(Object.entries(INVOICE_STATUS).map(([k, v]) => [k, [v.label, v.tone]]));
@@ -166,6 +168,7 @@ export default {
         d.newPrev = all.filter((p) => localDay(p.createdAt) === weekAgo).length;
       }
       if (show('invoices') && (needs('invoices', 'payments', 'treatmentItems', 'appointments', 'patients') || !prev.billing)) d.billing = await dayBilling(day);
+      if (show('patientsList')) await loadBalances(); // account marks next to names
       if (show('alerts')) d.alerts = await collectAlerts(can('settings', 'edit') ? await backupStatus() : null);
       if (show('trend') && (needs('payments', 'expenses') || !prev.trend)) d.trend = (await financialReport(...presetRange('last12', today))).series;
       if (show('system')) d.system = await systemStatus();
@@ -244,7 +247,7 @@ export default {
             </div>
           </article>` : ''}
           ${show('collections') ? kpi({ key: 'collections', icon: 'banknote', tone: 'lime', label: tr`مدفوعات ${word}`, value: money(d.collections), meta: html`${history ? deltaPill(d.collectionsPrev, d.collections) : ''}<span class="kpi__meta">${digits(d.paymentsCount)} عملية دفع · <a href="#/billing?tab=closing">إقفال اليومية</a></span>` }) : ''}
-          ${show('net') ? kpi({ key: 'net', icon: 'trending-up', tone: 'success', label: tr`صافي ${word}`, value: money(d.net), meta: html`${history ? deltaPill(d.netPrev, d.net) : ''}<span class="kpi__meta">مصروفات ${formatMoney(d.expenses)}${can('reports') ? html` · <a href="#/reports">تقارير الشهر</a>` : ''}</span>` }) : ''}
+          ${show('net') ? kpi({ key: 'net', icon: 'trending-up', tone: 'success', label: tr`صافي ${word}`, value: money(d.net), meta: html`${history ? deltaPill(d.netPrev, d.net) : ''}<span class="kpi__meta">${ownPatientsOnly() ? '' : html`مصروفات ${formatMoney(d.expenses)}`}${can('reports') ? html` · <a href="#/reports">تقارير الشهر</a>` : ''}</span>` }) : ''}
           ${show('newPatients') ? kpi({ key: 'newPatients', icon: 'user-round', tone: 'info', label: tr`مرضى جدد ${word}`, value: digits(d.newPatients), meta: html`${deltaPill(d.newPrev, d.newPatients)}<span class="kpi__meta"><a href="#/patients">عرض المرضى</a></span>` }) : ''}
 
           ${show('patientsList') ? html`<section class="card ${show('invoices') ? 'span-8' : 'span-12'}" aria-labelledby="today-title" data-dash="patientsList">
@@ -316,7 +319,7 @@ export default {
         const p = d.patientsById.get(a.patientId);
         return html`<li class="today-item" style="--st:${st.color}">
           <span class="today-item__time">${formatClock(a.startMin)}</span>
-          <span class="today-item__main"><a href="${href('/patients/:id', { id: a.patientId })}" class="bold">${a.patientName}</a>
+          <span class="today-item__main"><a href="${href('/patients/:id', { id: a.patientId })}" class="bold">${a.patientName}${balanceMark(a.patientId)}</a>
             <span class="muted text-sm">${a.procedureNames?.length ? a.procedureNames.join('، ') : 'زيارة'}</span></span>
           ${p && medicalAlerts(p).critical.length ? html`<span class="badge badge--danger" title="${medicalAlerts(p).critical.join('، ')}">${ico('triangle-alert', { size: 14 })} تنبيه</span>` : ''}
           <span class="badge badge--dot badge--${st.tone}">${st.label}</span>

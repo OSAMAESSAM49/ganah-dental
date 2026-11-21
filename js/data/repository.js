@@ -16,6 +16,17 @@ export const repoHooks = {
    * @type {(evt: { store: string, action: string, id: string, before: any, after: any }) => (void|Promise<void>)}
    */
   afterWrite: () => {},
+  /**
+   * Read filter (data/scope.js: a doctor who sees only their own patients). visible() decides
+   * per record; ready() resolves once the filter knows whose records are whose; written() is
+   * told about every write so a new record is visible at once.
+   * @type {(store: string, rec: any) => boolean}
+   */
+  visible: () => true,
+  ready: () => null,
+  filtering: () => false,
+  /** @type {(store: string, after: any) => void} */
+  written: () => {},
 };
 
 export class NotFoundError extends Error {
@@ -44,8 +55,9 @@ export class Repository {
 
   /** @returns {Promise<object|null>} */
   async get(id, { includeDeleted = false } = {}) {
+    await repoHooks.ready();
     const rec = await this.adapter.get(this.store, id);
-    if (!rec || (!includeDeleted && rec.deletedAt)) return null;
+    if (!rec || (!includeDeleted && rec.deletedAt) || !repoHooks.visible(this.store, rec)) return null;
     return rec;
   }
 
@@ -63,8 +75,10 @@ export class Repository {
    *   omit limit when filtering.
    */
   async list({ filter, includeDeleted = false, ...query } = {}) {
+    await repoHooks.ready();
     let rows = await this.adapter.list(this.store, query);
     if (this.softDelete && !includeDeleted) rows = rows.filter((r) => !r.deletedAt);
+    if (repoHooks.filtering()) rows = rows.filter((r) => repoHooks.visible(this.store, r));
     return filter ? rows.filter(filter) : rows;
   }
 
@@ -74,7 +88,7 @@ export class Repository {
   }
 
   async count(opts) {
-    if (!this.softDelete) return this.adapter.count(this.store, opts);
+    if (!this.softDelete && !repoHooks.filtering()) return this.adapter.count(this.store, opts);
     return (await this.list(opts)).length;
   }
 
@@ -127,6 +141,7 @@ export class Repository {
   }
 
   async #after(action, id, before, after) {
+    repoHooks.written(this.store, after);
     try { await repoHooks.afterWrite({ store: this.store, action, id, before, after }); }
     catch (err) { console.error('[repo] afterWrite hook failed', err); }
     emit('data:changed', { store: this.store, action, id });

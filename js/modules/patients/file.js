@@ -22,6 +22,8 @@ import { patientAvatar } from './list.js';
 import { openVoiceRecorder, canRecord } from './voice-notes.js';
 import { openCasesSummary, CASE_TYPES } from '../../services/cases.js';
 import { tr, t } from '../../core/i18n.js';
+import { balanceMark, loadBalances } from '../../components/balance-mark.js';
+import { ownPatientsOnly } from '../../data/scope.js';
 
 const TABS = [
   { key: 'overview', label: 'نظرة عامة', icon: 'user-round', load: () => import('./tab-overview.js') },
@@ -40,7 +42,7 @@ export default {
     const { el, params, query, signal } = ctx;
     let patient = await getPatient(params.id);
     if (!patient || patient.deletedAt) {
-      render(el, html`<div class="card">${emptyState({ icon: 'search', title: 'ملف المريض غير موجود', hint: patient?.deletedAt ? 'تم حذف هذا الملف. يمكن استعادته من قائمة المرضى ← المحذوفون.' : 'ربما تم حذفه أو الرابط غير صحيح.', actions: html`<a class="btn btn--primary" href="#/patients">قائمة المرضى</a>` })}</div>`);
+      render(el, html`<div class="card">${emptyState({ icon: ownPatientsOnly() ? 'lock' : 'search', title: ownPatientsOnly() ? 'هذا المريض غير تابع لك' : 'ملف المريض غير موجود', hint: ownPatientsOnly() ? 'تظهر لك ملفات مرضاك فقط.' : patient?.deletedAt ? 'تم حذف هذا الملف. يمكن استعادته من قائمة المرضى ← المحذوفون.' : 'ربما تم حذفه أو الرابط غير صحيح.', actions: html`<a class="btn btn--primary" href="#/patients">قائمة المرضى</a>` })}</div>`);
       return;
     }
     const tabs = TABS.filter((t) => !t.module || can(t.module, 'view'));
@@ -53,6 +55,7 @@ export default {
       balance: can('billing', 'view') ? (await patientAccount(patient.id)).balance : null,
       lastVisit: can('appointments', 'view') ? (await listForPatient(patient.id)).filter((a) => a.status === 'done' && a.date <= todayISO()).at(-1)?.date ?? null : null,
       cases: can('treatment', 'view') ? await openCasesSummary(patient.id) : [],
+      marks: await loadBalances(), // the account mark next to the name
     });
     let summary = await loadSummary();
     // Patients with invoices: only the Admin or whoever registered them may edit or delete.
@@ -65,7 +68,7 @@ export default {
           <div class="pfile-head">
             ${patientAvatar(patient, 'pfile-head__photo')}
             <div class="pfile-head__main">
-              <h1 class="pfile-head__name">${patient.name}</h1>
+              <h1 class="pfile-head__name">${patient.name}${balanceMark(patient.id)}</h1>
               <div class="pfile-head__meta">
                 <span class="badge badge--dark ltr">${digits(patient.fileNo)}</span>
                 ${patient.legacyFileNo ? html`<span class="badge" title="رقم الملف في البرنامج القديم">قديم <span class="ltr">#${digits(patient.legacyFileNo)}</span></span>` : ''}
@@ -107,7 +110,7 @@ export default {
 
     // keep header/banner fresh when the record changes (e.g. medical tab saves)
     const off = onEvent('data:changed', async ({ store, id }) => {
-      if (store === 'invoices' || store === 'payments') {
+      if (store === 'invoices' || store === 'payments' || store === 'treatmentItems') {
         changeable = await canChangePatient(patient);
         summary = await loadSummary();
         render(el.querySelector('#pf-head'), header());

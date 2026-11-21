@@ -8,6 +8,7 @@ import { APPT_STATUS } from '../../core/labels.js';
 import { medicalAlerts } from '../../core/medical.js';
 import { formatClock, formatRange, weekDays, monthGrid, sameMonth, WEEKDAYS, WEEK_ORDER, nowMinutes, weekday } from '../../core/time.js';
 import { hoursFor } from '../../services/schedule.js';
+import { balanceMark } from '../../components/balance-mark.js';
 
 export const PX_PER_MIN = 2;
 
@@ -41,12 +42,18 @@ function block(a, { from, patients, lane, compact }) {
   const height = Math.max(22, a.duration * PX_PER_MIN - 2);
   const width = 100 / lane.lanes;
   const short = height < 44;
+  // Another doctor's patient (seen by a doctor limited to their own): the time is taken, nothing more.
+  if (a.busy) {
+    return html`<div class="appt-block appt-block--busy ${short ? 'appt-block--short' : ''}" data-busy
+      style="top:${top}px; height:${height}px; inset-inline-start: calc(${lane.lane * width}% + 2px); inline-size: calc(${width}% - 4px)"
+      aria-label="${formatRange(a.startMin, a.duration)} محجوز"><span class="appt-block__time">${formatClock(a.startMin)}</span><span class="appt-block__name">محجوز</span></div>`;
+  }
   return html`
     <button type="button" class="appt-block ${short ? 'appt-block--short' : ''}" data-appt="${a.id}" data-status="${a.status}"
       style="top:${top}px; height:${height}px; inset-inline-start: calc(${lane.lane * width}% + 2px); inline-size: calc(${width}% - 4px); --st:${st.color}"
       aria-label="${formatRange(a.startMin, a.duration)} ${a.patientName} — ${st.label}">
       <span class="appt-block__time">${formatClock(a.startMin)}${alertIcon(patients.get(a.patientId))}</span>
-      <span class="appt-block__name">${a.patientName}</span>
+      <span class="appt-block__name">${a.patientName}${balanceMark(a.patientId)}</span>
       ${!compact && height >= 78 && a.procedureNames?.length ? html`<span class="appt-block__procs">${a.procedureNames.join('، ')}</span>` : ''}
       ${!compact && height >= 58 ? html`<span class="appt-block__status">${st.label}</span>` : ''}
     </button>`;
@@ -141,7 +148,7 @@ export function monthView({ day, appts, patients }) {
         const closed = !hoursFor(d)?.open;
         return html`<button type="button" class="month__day ${sameMonth(d, day) ? '' : 'is-other'} ${d === todayISO() ? 'is-today' : ''} ${closed ? 'is-closed' : ''}" data-goto-day="${d}" aria-label="${formatDate(d)}: ${digits(mine.length)} موعد">
           <span class="month__num">${digits(Number(d.slice(8)))}${mine.length ? html`<span class="chip__count">${digits(mine.length)}</span>` : ''}</span>
-          ${mine.slice(0, 3).map((a) => html`<span class="month__appt" style="--st:${APPT_STATUS[a.status].color}">${formatClock(a.startMin)} ${a.patientName}${alertIcon(patients.get(a.patientId))}</span>`)}
+          ${mine.slice(0, 3).map((a) => html`<span class="month__appt" style="--st:${APPT_STATUS[a.status].color}">${formatClock(a.startMin)} ${a.patientName}${balanceMark(a.patientId)}${alertIcon(patients.get(a.patientId))}</span>`)}
           ${mine.length > 3 ? html`<span class="month__more">+${digits(mine.length - 3)}</span>` : ''}
         </button>`;
       })}

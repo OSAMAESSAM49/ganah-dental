@@ -22,6 +22,7 @@ import {
 } from '../../services/prescriptions.js';
 import { prescriptionDialog, printPrescription, linesMarkup, wireLinesEditor, drugsText } from './dialogs.js';
 import { tr } from '../../core/i18n.js';
+import { balanceMark, loadBalances } from '../../components/balance-mark.js';
 
 const TABS = [['list', 'الروشتات', 'pill'], ['medicines', 'الأدوية', 'list-checks'], ['templates', 'القوالب', 'file-text']];
 const GROUPS = { penicillin: 'بنسلين', nsaid: 'مسكن مضاد للالتهاب (NSAID)', pregnancy: 'حذر في الحمل' };
@@ -111,7 +112,7 @@ export default {
           columns: [
             { key: 'no', label: 'الرقم', render: (r) => html`<span class="ltr">${formatRxNo(r.number)}</span>` },
             { key: 'date', label: 'التاريخ', render: (r) => formatDate(r.date) },
-            { key: 'patient', label: 'المريض', render: (r) => html`<a href="${href('/patients/:id', { id: r.patientId }, { tab: 'rx' })}">${r.patientName}</a>` },
+            { key: 'patient', label: 'المريض', render: (r) => html`<a href="${href('/patients/:id', { id: r.patientId }, { tab: 'rx' })}">${r.patientName}${balanceMark(r.patientId)}</a>` },
             { key: 'drugs', label: 'الأدوية', render: (r) => html`<span class="ltr" style="display:inline">${drugsText(r)}</span>` },
             { key: 'doctor', label: 'الطبيب', render: (r) => r.doctorName || '—' },
             { key: 'a', label: '', render: (r) => html`<div class="table__actions">
@@ -145,7 +146,7 @@ export default {
     };
 
     const load = async () => {
-      if (tab === 'list') rows = await listPrescriptions();
+      if (tab === 'list') [rows] = await Promise.all([listPrescriptions(), loadBalances()]);
       else if (tab === 'medicines') medicines = await listMedicines({ includeInactive: true });
       else templates = await listRxTemplates({ includeInactive: true });
       draw();

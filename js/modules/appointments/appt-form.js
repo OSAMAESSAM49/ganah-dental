@@ -18,7 +18,7 @@ import { searchPatients, getPatient, createPatient, findByPhone } from '../../se
 import { listItems, listPlans } from '../../services/treatment.js';
 import { activeProcedures } from '../../services/procedures.js';
 import { getSchedule, activeChairs, slotsFor, listDoctors, hoursFor } from '../../services/schedule.js';
-import { listDay, findConflicts, nextFreeSlot, withinHours, createAppointment, updateAppointment } from '../../services/appointments.js';
+import { listDayForBooking, findConflicts, nextFreeSlot, withinHours, createAppointment, updateAppointment } from '../../services/appointments.js';
 import { medicalBanner } from '../patients/medical.js';
 import { patientAvatar } from '../patients/list.js';
 import { tr } from '../../core/i18n.js';
@@ -62,7 +62,7 @@ export async function openAppointmentForm(preset = {}) {
     }
   };
   await setPatient(editing?.patientId ?? preset.patientId ?? null);
-  st.dayAppts = await listDay(st.date);
+  st.dayAppts = await listDayForBooking(st.date);
   if (st.startMin === null) {
     st.startMin = nextFreeSlot({ date: st.date, startMin: 0, duration: st.duration, chairId: st.chairId, doctorId: st.doctorId }, st.dayAppts) ?? slotsFor(st.date)[0] ?? 16 * 60;
   }
@@ -184,7 +184,7 @@ export async function openAppointmentForm(preset = {}) {
       <div class="alert alert--warning">${ico('triangle-alert')}
         <div class="alert__content">
           ${conflicts.length ? html`<div class="alert__title">يتعارض مع ${digits(conflicts.length)} موعد</div>
-            <div class="alert__body">${conflicts.map(({ appt, reasons }) => html`<div>${formatRange(appt.startMin, appt.duration)} · ${appt.patientName} <span class="badge badge--${APPT_STATUS[appt.status].tone}">${reasons.map((r) => REASON_LABEL[r]).join('، ')}</span></div>`)}</div>` : ''}
+            <div class="alert__body">${conflicts.map(({ appt, reasons }) => html`<div>${formatRange(appt.startMin, appt.duration)} · ${appt.busy ? 'محجوز' : appt.patientName} <span class="badge badge--${APPT_STATUS[appt.status].tone}">${reasons.map((r) => REASON_LABEL[r]).join('، ')}</span></div>`)}</div>` : ''}
           ${outside ? html`<div class="alert__body">${hoursFor(st.date)?.open ? 'خارج مواعيد العمل.' : 'العيادة مغلقة في هذا اليوم.'}</div>` : ''}
           ${free !== null && free !== st.startMin ? html`<button type="button" class="btn btn--sm btn--dark" data-use-slot="${free}" style="margin-block-start: var(--sp-2)">${ico('clock', { size: 16 })} أقرب وقت متاح: ${formatClock(free)}</button>` : ''}
         </div>
@@ -292,7 +292,7 @@ export async function openAppointmentForm(preset = {}) {
           const iso = parseDateInput(t.value);
           if (!iso) return;
           st.date = iso;
-          st.dayAppts = await listDay(iso);
+          st.dayAppts = await listDayForBooking(iso);
           if (!slotsFor(iso).includes(st.startMin)) st.startMin = nextFreeSlot(candidate(), st.dayAppts, 0) ?? slotsFor(iso)[0] ?? st.startMin;
           redraw('time'); return;
         }

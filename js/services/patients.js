@@ -10,6 +10,7 @@ import { normalizeEgyptPhone } from '../core/validate.js';
 import { toDate, toISODate } from '../core/format.js';
 import { emptyMedical } from '../core/medical.js';
 import { ownsOrAdmin } from '../core/permissions.js';
+import { ownPatientsOnly } from '../data/scope.js';
 
 export const FILE_PREFIX = 'G-';
 
@@ -90,6 +91,7 @@ function clean(input) {
     referralSource: input.referralSource || '',
     referralNote: String(input.referralNote ?? '').trim(),
     notes: String(input.notes ?? '').trim(),
+    doctorId: input.doctorId || null, // responsible doctor (doctors limited to their own patients see only theirs)
   };
   if ('photo' in input) out.photo = input.photo || null;
   return out;
@@ -97,7 +99,8 @@ function clean(input) {
 
 /** @returns {Promise<object>} the new patient */
 export async function createPatient(input) {
-  const data = clean(input);
+  // A doctor limited to their own patients always registers them as theirs.
+  const data = clean(ownPatientsOnly() ? { ...input, doctorId: currentUser().id } : input);
   if (!data.name) throw new Error('اسم المريض مطلوب');
   const n = await nextCounter('patientFileNo');
   const fileNo = formatFileNo(n);
@@ -115,7 +118,7 @@ export async function createPatient(input) {
 export async function updatePatient(id, input) {
   const current = await repos.patients.require(id);
   await assertCanChange(current, 'تعديل');
-  const data = clean({ ...current, ...input });
+  const data = clean({ ...current, ...input, ...(ownPatientsOnly() ? { doctorId: current.doctorId } : {}) });
   if (!data.name) throw new Error('اسم المريض مطلوب');
   return repos.patients.update(id, { ...data, searchText: buildSearchText({ ...current, ...data }) });
 }

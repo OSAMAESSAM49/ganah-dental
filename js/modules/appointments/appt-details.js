@@ -21,6 +21,7 @@ import { confirmDone } from '../patients/plan-dialogs.js';
 import { offerInstructions } from '../followups/shared.js';
 import { openAppointmentForm } from './appt-form.js';
 import { tr } from '../../core/i18n.js';
+import { balanceMark, loadBalances } from '../../components/balance-mark.js';
 
 const STEP_UI = {
   arrived: { label: APPT_ACTIONS.arrived, icon: 'user-round', variant: 'accent' },
@@ -53,7 +54,7 @@ export async function openAppointmentDetails(appt) {
   let a = appt;
   let changed = false;
   const canEdit = can('appointments', 'edit');
-  const patient = await getPatient(a.patientId);
+  const [patient] = await Promise.all([getPatient(a.patientId), loadBalances()]);
   const chairs = Object.fromEntries(activeChairs().map((c) => [c.id, c.name]));
   const doctor = a.doctorId ? await repos.users.get(a.doctorId, { includeDeleted: true }) : null;
 
@@ -69,7 +70,7 @@ export async function openAppointmentDetails(appt) {
         <div class="appt-patient">
           ${patient ? patientAvatar(patient) : ''}
           <div class="grow">
-            <a href="${href('/patients/:id', { id: a.patientId })}" data-close class="bold">${patient?.name ?? a.patientName}</a>
+            <a href="${href('/patients/:id', { id: a.patientId })}" data-close class="bold">${patient?.name ?? a.patientName}${balanceMark(a.patientId)}</a>
             <div class="muted text-sm">${patient ? html`<span class="ltr">${digits(patient.fileNo)}</span>` : ''}${patient?.phone ? html` · <span class="ltr">${digits(patient.phone)}</span>` : ''}</div>
           </div>
           <span class="badge badge--dot badge--${st.tone}" style="font-size: var(--fs-md)">${st.label}</span>

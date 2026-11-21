@@ -18,6 +18,7 @@ import { confirmDialog } from '../../components/modal.js';
 import { toastSuccess, toastError } from '../../components/toast.js';
 import { allPatients, searchPatients, restorePatient, ageYears } from '../../services/patients.js';
 import { tr, t } from '../../core/i18n.js';
+import { balanceMark, loadBalances } from '../../components/balance-mark.js';
 
 const PAGE = 100;
 const PATIENT_COUNT = { one: 'مريض واحد', two: 'مريضان', few: 'مرضى', many: 'مريضًا' };
@@ -58,7 +59,7 @@ const patientCard = (p) => {
     <div class="pcard__head" data-pcard-toggle role="button" tabindex="0" aria-expanded="false" aria-controls="pcd-${p.id}">
       ${patientAvatar(p)}
       <span class="pcard__text">
-        <span class="pcard__name">${p.name}${critical ? html` <span class="pcard__alert" title="تنبيه طبي">${ico('triangle-alert', { size: 16 })}</span>` : ''}</span>
+        <span class="pcard__name">${p.name}${balanceMark(p.id)}${critical ? html` <span class="pcard__alert" title="تنبيه طبي">${ico('triangle-alert', { size: 16 })}</span>` : ''}</span>
         ${p.phone ? phoneCall(p) : html`<span class="subtle text-sm">لا يوجد رقم</span>`}
       </span>
       <span class="pcard__chev" aria-hidden="true">${ico('chevron-down', { size: 18 })}</span>
@@ -143,7 +144,7 @@ export default {
       columns: [
         { key: 'name', label: 'المريض', render: (p) => html`
           <span class="cell-person">${patientAvatar(p)}
-            <span class="cell-person__text"><strong>${p.name}</strong><span class="cell-person__sub ltr num">${digits(p.fileNo)}</span></span>
+            <span class="cell-person__text"><strong>${p.name}${balanceMark(p.id)}</strong><span class="cell-person__sub ltr num">${digits(p.fileNo)}</span></span>
           </span>` },
         { key: 'phone', label: 'الموبايل', render: (p) => (p.phone ? html`
           <span class="row" style="gap: var(--sp-2); flex-wrap: nowrap">
@@ -166,6 +167,7 @@ export default {
 
     let current = [];
     const refresh = async () => {
+      await loadBalances();
       let rows = state.filter === 'trash'
         ? (await allPatients({ includeDeleted: true })).filter((p) => p.deletedAt)
         : await allPatients();

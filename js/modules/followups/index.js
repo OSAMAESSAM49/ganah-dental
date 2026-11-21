@@ -17,6 +17,7 @@ import { emptyState } from '../../components/states.js';
 import { toastSuccess, toastError } from '../../components/toast.js';
 import { listFollowUps, listTemplates, saveTemplate, setTemplateActive, getMessages, saveMessages, DEFAULT_MESSAGES } from '../../services/followups.js';
 import { renderRows, wireFollowUpRows, newFollowUpDialog } from './shared.js';
+import { loadBalances } from '../../components/balance-mark.js';
 
 const TABS = [['list', 'المتابعات', 'bell'], ['templates', 'التعليمات والرسائل', 'file-text']];
 const FILTERS = { due: 'المطلوبة الآن', today: 'اليوم', overdue: 'متأخرة', upcoming: 'القادمة', done: 'تمت', all: 'الكل' };
@@ -99,7 +100,7 @@ export default {
         </div>
         <div class="chips" id="fu-chips" style="margin-block-end: var(--sp-4)"></div>
         <section class="card"><div class="card__body" id="fu-rows"></div></section>`);
-      all = await listFollowUps();
+      [all] = await Promise.all([listFollowUps(), loadBalances()]);
       drawList();
     };
     on(el, 'click', '[data-filter]', (_, b) => { st.filter = b.dataset.filter; drawList(); }, { signal });
@@ -154,7 +155,7 @@ export default {
 
     const load = tab === 'list' ? listTab : templatesTab;
     const off = onEvent('data:changed', async ({ store }) => {
-      if (tab === 'list' && store === 'followUps') { all = await listFollowUps(); drawList(); }
+      if (tab === 'list' && store === 'followUps') { [all] = await Promise.all([listFollowUps(), loadBalances()]); drawList(); }
       if (tab === 'templates' && store === 'instructionTemplates') templatesTab();
     });
     await load();

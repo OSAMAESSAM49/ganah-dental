@@ -55,6 +55,7 @@ export async function renderTab({ body, actions, signal }) {
       { key: 'status', label: 'الحالة', render: (u) => html`
         <span class="badge badge--dot ${u.active ? 'badge--success' : 'badge--danger'}">${u.active ? 'مفعّل' : 'موقوف'}</span>
         ${u.isDoctor ? html` <span class="badge">${ico('stethoscope', { size: 14 })} طبيب</span>` : ''}
+        ${u.patientScope === 'own' && u.roleId !== ADMIN_ROLE_ID ? html` <span class="badge badge--info">مرضاه فقط</span>` : ''}
         ${u.hasPin ? html` <span class="badge">PIN</span>` : ''}
         ${u.mustChangePassword ? html` <span class="badge badge--warning">لم يغيّر كلمة المرور</span>` : ''}` },
       { key: 'lastLoginAt', label: 'آخر دخول', sortable: true, render: (u) => (u.lastLoginAt ? formatDateTime(u.lastLoginAt) : html`<span class="muted">لم يدخل بعد</span>`) },
@@ -207,6 +208,7 @@ async function openUserDialog(user, roles) {
         </div>` : ''}
         <div class="row" style="gap: var(--sp-6)">
           <label class="check"><input type="checkbox" name="isDoctor" ${user?.isDoctor ? 'checked' : ''}> طبيب معالج (يظهر في المواعيد)</label>
+          <label class="check" title="لا يرى إلا المرضى التابعين له وحساباتهم وتقاريرهم، ولا يرى مصروفات العيادة"><input type="checkbox" name="ownPatients" ${user?.patientScope === 'own' ? 'checked' : ''}> يرى مرضاه فقط</label>
           <fieldset class="row" style="border:0;padding:0;margin:0;gap:var(--sp-2)">
             <legend class="field__label" style="float:inline-start;margin-inline-end:var(--sp-2)">لون الحساب</legend>
             ${USER_COLORS.map((c) => html`<label class="chip" title="${COLOR_LABELS[c]}"><input type="radio" name="color" value="${c}" ${(user?.color ?? 'violet') === c ? 'checked' : ''}><span class="avatar avatar--c-${c}" style="inline-size:22px;block-size:22px"></span><span class="visually-hidden">${COLOR_LABELS[c]}</span></label>`)}
@@ -267,10 +269,10 @@ async function openUserDialog(user, roles) {
       const dashboardCards = picked.length === DASHBOARD_CARDS.length ? null : picked;
       try {
         if (isNew) {
-          const created = await createUser({ displayName, title: data.title, username: data.username, password: data.password, pin: data.pin || undefined, roleId: data.roleId, isDoctor: data.isDoctor, color: data.color });
+          const created = await createUser({ displayName, title: data.title, username: data.username, password: data.password, pin: data.pin || undefined, roleId: data.roleId, isDoctor: data.isDoctor, color: data.color, patientScope: data.ownPatients ? 'own' : 'all' });
           if (countOverrides(overrides) || dashboardCards) await updateUser(created.id, { permOverrides: overrides, dashboardCards });
         } else {
-          await updateUser(user.id, { displayName, title: data.title.trim(), roleId: data.roleId, isDoctor: data.isDoctor, color: data.color, permOverrides: data.roleId === ADMIN_ROLE_ID ? {} : overrides, dashboardCards });
+          await updateUser(user.id, { displayName, title: data.title.trim(), roleId: data.roleId, isDoctor: data.isDoctor, patientScope: data.ownPatients ? 'own' : 'all', color: data.color, permOverrides: data.roleId === ADMIN_ROLE_ID ? {} : overrides, dashboardCards });
         }
         return true;
       } catch (err) {

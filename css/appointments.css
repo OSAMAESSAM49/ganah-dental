@@ -101,3 +101,7 @@
 .qt__discount { display: flex; gap: var(--sp-2); align-items: center; }
 .qt__discount .input { flex: 1; min-inline-size: 0; }
 .qt__discount .segmented { flex-shrink: 0; }
+
+/* Another doctor's booking, seen by a doctor limited to their own patients: taken, no details */
+.appt-block--busy { cursor: default; color: var(--c-text-muted); border-inline-start-color: var(--c-border-strong); background: repeating-linear-gradient(135deg, var(--c-surface-2), var(--c-surface-2) 6px, var(--c-surface-sunken) 6px, var(--c-surface-sunken) 12px); box-shadow: none; }
+.appt-block--busy:hover { transform: none; }

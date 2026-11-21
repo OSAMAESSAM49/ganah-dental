@@ -21,6 +21,7 @@ import {
 } from '../../services/followups.js';
 import { repos } from '../../data/index.js';
 import { tr, inArabic } from '../../core/i18n.js';
+import { balanceMark } from '../../components/balance-mark.js';
 
 /** "اليوم" · "غدًا" · "متأخر 3 أيام" · "الخميس 22 أكتوبر" */
 export function dueText(due, today = todayISO()) {
@@ -47,7 +48,7 @@ export function followUpRow(f, { showPatient = true } = {}) {
       <span class="fu-row__icon fu-row__icon--${t.tone}" title="${t.label}">${ico(t.icon, { size: 20 })}</span>
       <div class="fu-row__main">
         <div class="fu-row__title">
-          ${showPatient ? html`<a href="${href('/patients/:id', { id: f.patientId }, { tab: 'followups' })}">${f.patientName || 'مريض'}</a> · ` : ''}<span>${t.label}</span>
+          ${showPatient ? html`<a href="${href('/patients/:id', { id: f.patientId }, { tab: 'followups' })}">${f.patientName || 'مريض'}${balanceMark(f.patientId)}</a> · ` : ''}<span>${t.label}</span>
           ${f.procedureName ? html`<span class="muted"> — ${f.procedureName}</span>` : ''}
         </div>
         <div class="fu-row__meta">

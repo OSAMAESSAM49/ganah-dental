@@ -29,6 +29,7 @@ import { toast, toastError } from './components/toast.js';
 import { applyLanguage, loadLanguage, lang, isEnglish, rememberLanguage } from './core/i18n.js';
 import { closeAllModals, dismissTopModal, hasDirtyModal } from './components/modal.js';
 import { closeMenu } from './components/menu.js';
+import { installPatientScope } from './data/scope.js';
 
 applyTheme();
 applyLanguage();
@@ -99,8 +100,9 @@ async function lockForIdle() {
 }
 
 async function boot() {
+  let storage;
   try {
-    await initData({
+    storage = await initData({
       onVersionChange: () => toast('تم تحديث قاعدة البيانات من نافذة أخرى. أعد تحميل الصفحة.', {
         type: 'warning', duration: 0, action: { label: 'إعادة التحميل', onClick: () => location.reload() },
       }),
@@ -113,6 +115,8 @@ async function boot() {
   }
 
   installAuditHook();
+  // Doctors limited to their own patients: filter every read (before the session is restored).
+  installPatientScope(storage);
   // Start tracking + syncing before anything else writes (only on devices linked to the cloud).
   startCloudSync();
   const settings = await loadSettings();
@@ -201,6 +205,16 @@ const reportUnexpected = (err) => {
 };
 window.addEventListener('unhandledrejection', (e) => reportUnexpected(e.reason));
 window.addEventListener('error', (e) => { if (e.error) reportUnexpected(e.error); });
+
+// Account mark next to a patient's name: a tap shows what it means (phones have no hover).
+// It often sits inside the patient's link, so the tap must not open the file.
+document.addEventListener('click', (e) => {
+  const mark = /** @type {HTMLElement} */ (e.target).closest?.('[data-bal]');
+  if (!mark) return;
+  e.preventDefault();
+  e.stopPropagation();
+  toast(mark.dataset.bal, { duration: 2500 });
+}, true);
 
 // Language switch on pages outside the app shell (sign-in, setup).
 document.addEventListener('click', (e) => {

@@ -538,3 +538,9 @@ th[aria-sort="ascending"] .table__sort, th[aria-sort="descending"] .table__sort 
   :root { --control-h-sm: 44px; }
   .toast__action, .date-field__btn { min-block-size: 44px; min-inline-size: 44px; }
 }
+
+/* Account mark after a patient's name: green check = clear, red dollar = owes */
+.bal-mark { display: inline-grid; place-items: center; inline-size: 20px; block-size: 20px; border-radius: 50%; vertical-align: middle; margin-inline-start: 6px; flex-shrink: 0; cursor: help; }
+.bal-mark .icon { stroke-width: 2.6; }
+.bal-mark--clear { background: var(--c-success-soft); color: var(--c-success); }
+.bal-mark--owes { background: var(--c-danger-soft); color: var(--c-danger); }

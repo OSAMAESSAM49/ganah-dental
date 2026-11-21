@@ -23,6 +23,8 @@ import { openAppointmentForm } from './appt-form.js';
 import { openAppointmentDetails, cancelWithReason } from './appt-details.js';
 import { openReminders } from './reminders.js';
 import { tr } from '../../core/i18n.js';
+import { balanceMark, loadBalances } from '../../components/balance-mark.js';
+import { otherBookings } from '../../data/scope.js';
 
 const VIEWS = [['day', 'يوم'], ['week', 'أسبوع'], ['month', 'شهر'], ['list', 'قائمة']];
 const QUICK = { arrived: APPT_ACTIONS.arrived, in_chair: APPT_ACTIONS.in_chair, done: APPT_ACTIONS.done };
@@ -108,6 +110,7 @@ export default {
       <div id="cal-body"></div>`);
 
     let rows = [];
+    let busy = []; // other doctors' bookings (only for a doctor limited to their own patients)
 
     const filtered = () => rows.filter((a) => (!st.doctor || a.doctorId === st.doctor) && (!st.chair || a.chairId === st.chair));
 
@@ -122,14 +125,15 @@ export default {
         </div>` : '');
       const bodyEl = el.querySelector('#cal-body');
       const visible = filtered();
+      const taken = busy.filter((a) => (!st.doctor || a.doctorId === st.doctor) && (!st.chair || a.chairId === st.chair));
       const range = calendarRange();
       if (st.view === 'day') {
         const columns = st.by === 'doctor'
           ? [...doctors.filter((d) => !st.doctor || d.id === st.doctor).map((d) => ({ id: d.id, name: d.displayName })), ...(visible.some((a) => !a.doctorId) ? [{ id: '', name: 'بدون طبيب' }] : [])]
           : chairs.filter((c) => !st.chair || c.id === st.chair).map((c) => ({ id: c.id, name: c.name }));
-        render(bodyEl, html`<div class="card cal-card">${dayView({ day: st.date, appts: visible, columns, columnKey: st.by === 'doctor' ? 'doctorId' : 'chairId', range, patients })}</div>`);
+        render(bodyEl, html`<div class="card cal-card">${dayView({ day: st.date, appts: [...visible, ...taken], columns, columnKey: st.by === 'doctor' ? 'doctorId' : 'chairId', range, patients })}</div>`);
       } else if (st.view === 'week') {
-        render(bodyEl, html`<div class="card cal-card">${weekView({ day: st.date, appts: visible, range, patients })}</div>`);
+        render(bodyEl, html`<div class="card cal-card">${weekView({ day: st.date, appts: [...visible, ...taken], range, patients })}</div>`);
       } else if (st.view === 'month') {
         render(bodyEl, html`<div class="card cal-card">${monthView({ day: st.date, appts: visible, patients })}</div>`);
       } else {
@@ -170,7 +174,7 @@ export default {
         empty: { icon: 'calendar-days', title: 'لا توجد مواعيد في هذه الفترة', actions: canCreate ? html`<button type="button" class="btn btn--primary" data-new>${ico('plus')} حجز موعد</button>` : '' },
         columns: [
           { key: 'when', label: 'الموعد', render: (a) => html`<strong>${dayLabel(a.date)}</strong><br><span class="muted">${formatRange(a.startMin, a.duration)}</span>` },
-          { key: 'patient', label: 'المريض', render: (a) => html`<a href="${href('/patients/:id', { id: a.patientId })}">${a.patientName}</a>${medicalAlerts(patients.get(a.patientId)).critical.length ? html` <span class="badge badge--danger">تنبيه</span>` : ''}` },
+          { key: 'patient', label: 'المريض', render: (a) => html`<a href="${href('/patients/:id', { id: a.patientId })}">${a.patientName}${balanceMark(a.patientId)}</a>${medicalAlerts(patients.get(a.patientId)).critical.length ? html` <span class="badge badge--danger">تنبيه</span>` : ''}` },
           { key: 'procs', label: 'الإجراءات', render: (a) => (a.procedureNames?.length ? a.procedureNames.join('، ') : html`<span class="subtle">—</span>`) },
           { key: 'doctor', label: 'الطبيب', render: (a) => doctors.find((d) => d.id === a.doctorId)?.displayName ?? html`<span class="subtle">—</span>` },
           { key: 'status', label: 'الحالة', render: (a) => html`<span class="badge badge--dot badge--${APPT_STATUS[a.status].tone}">${APPT_STATUS[a.status].label}</span>${a.reminderSentAt ? html` <span class="badge" title="أُرسل التذكير">${ico('message-circle', { size: 13 })}</span>` : ''}` },
@@ -184,7 +188,7 @@ export default {
 
     const load = async () => {
       const [from, to] = rangeFor();
-      rows = await listRange(from, to);
+      [rows, busy] = await Promise.all([listRange(from, to), otherBookings(from, to), loadBalances()]);
       draw();
       syncUrl();
       const n = (await tomorrowsReminders()).filter((a) => !a.reminderSentAt).length;
@@ -221,7 +225,7 @@ export default {
 
     // Click on an empty part of a day/week column → book at that time.
     on(el, 'click', '.cal-col', (e, col) => {
-      if (!canCreate || /** @type {HTMLElement} */ (e.target).closest('[data-appt]')) return;
+      if (!canCreate || /** @type {HTMLElement} */ (e.target).closest('[data-appt], [data-busy]')) return;
       const r = col.getBoundingClientRect();
       const { from } = calendarRange();
       const { slotMin } = getSchedule();
@@ -253,7 +257,7 @@ export default {
     // line moves every minute.
     let reloadTimer;
     const off = onEvent('data:changed', ({ store }) => {
-      if (store !== 'appointments' && store !== 'treatmentItems') return;
+      if (!['appointments', 'treatmentItems', 'invoices', 'payments'].includes(store)) return; // payments change the account marks
       clearTimeout(reloadTimer);
       reloadTimer = setTimeout(load, 250);
     });

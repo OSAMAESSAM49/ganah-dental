@@ -15,6 +15,8 @@ import { createPatient, updatePatient, updateMedical, getPatient, findByPhone, d
 import { medicalFields, readMedical, sameMedical } from './medical.js';
 import { patientAvatar } from './list.js';
 import { tr, t } from '../../core/i18n.js';
+import { repos } from '../../data/index.js';
+import { ownPatientsOnly, limitedToOwn } from '../../data/scope.js';
 
 export default {
   async render({ el, params, signal }) {
@@ -29,6 +31,8 @@ export default {
       return;
     }
     const p = patient ?? { name: '', gender: '', medical: {} };
+    // Doctors who see only their own patients: the patient belongs to one of them, or to the clinic.
+    const owners = ownPatientsOnly() ? [] : (await repos.users.list()).filter((u) => u.active && limitedToOwn(u));
     let photo = p.photo ?? null;
     let dobMode = p.dobEstimated ? 'age' : 'dob';
     const age = p.dob ? ageFromDOB(p.dob)?.years : '';
@@ -80,6 +84,16 @@ export default {
             </div>
           </div>
         </section>
+
+        ${owners.length ? html`<section class="card">
+          <div class="card__header"><div class="card__heading"><h2 class="card__title">${ico('stethoscope')} المريض تابع لـ</h2><p class="card__subtitle">طبيب «مرضاه فقط» لا يرى إلا مرضاه. «العيادة» يراه الجميع عدا هؤلاء الأطباء.</p></div></div>
+          <div class="card__body">
+            <div class="chips" role="radiogroup" aria-label="المريض تابع لـ">
+              <label class="chip"><input type="radio" name="doctorId" value="" ${!p.doctorId ? 'checked' : ''}>العيادة</label>
+              ${owners.map((u) => html`<label class="chip"><input type="radio" name="doctorId" value="${u.id}" ${p.doctorId === u.id ? 'checked' : ''}>${u.displayName}</label>`)}
+            </div>
+          </div>
+        </section>` : ''}
 
         <section class="card">
           <div class="card__header"><div class="card__heading"><h2 class="card__title">كيف عرف المريض العيادة؟</h2><p class="card__subtitle">يساعد في معرفة أنجح وسائل التسويق</p></div></div>
@@ -166,6 +180,7 @@ export default {
         dob, dobEstimated: dobMode === 'age' && !!dob,
         address: data.address, occupation: data.occupation,
         referralSource: data.referralSource, referralNote: data.referralNote, notes: data.notes, photo,
+        ...(owners.length ? { doctorId: data.doctorId || null } : {}),
       };
 
       if (data.phone) {

@@ -8,6 +8,7 @@ import { navigate, href } from '../core/router.js';
 import { searchPatients } from '../services/patients.js';
 import { patientAvatar } from '../modules/patients/list.js';
 import { medicalAlerts } from '../core/medical.js';
+import { balanceMark, loadBalances } from './balance-mark.js';
 
 /** @param {HTMLInputElement} input */
 export function attachPatientSearch(input) {
@@ -33,7 +34,7 @@ export function attachPatientSearch(input) {
       ? html`${results.map((p, i) => html`
           <li class="gsearch__item" role="option" id="gs-${i}" data-i="${i}" aria-selected="${String(i === active)}">
             ${patientAvatar(p)}
-            <span class="gsearch__text"><strong>${p.name}</strong>
+            <span class="gsearch__text"><strong>${p.name}${balanceMark(p.id)}</strong>
               <span class="gsearch__sub"><span class="ltr">${digits(p.fileNo)}</span>${p.phone ? html` · <span class="ltr">${digits(p.phone)}</span>` : ''}</span>
             </span>
             ${medicalAlerts(p).critical.length ? html`<span class="badge badge--danger">تنبيه</span>` : ''}
@@ -63,7 +64,7 @@ export function attachPatientSearch(input) {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       const mine = ++seq;
-      const found = await searchPatients(input.value, { limit: 8 });
+      const [found] = await Promise.all([searchPatients(input.value, { limit: 8 }), loadBalances()]);
       if (mine !== seq) return;
       results = found;
       active = results.length ? 0 : -1;

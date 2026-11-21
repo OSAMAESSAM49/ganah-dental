@@ -12,6 +12,7 @@ import { formatDate, todayISO, digits } from '../core/format.js';
 import { toWhatsAppNumber } from '../core/validate.js';
 import { getSettings } from '../data/settings.js';
 import { getSchedule, hoursFor, slotsFor } from './schedule.js';
+import { otherBookings } from '../data/scope.js';
 
 export class AppointmentError extends Error {
   constructor(message) { super(message); this.name = 'AppointmentError'; }
@@ -42,6 +43,14 @@ export async function listRange(fromDay, toDay) {
   return rows.sort(byTime);
 }
 export const listDay = (day) => listRange(day, day);
+/**
+ * For booking: the day's appointments plus, for a doctor who sees only their own patients,
+ * everyone else's bookings as anonymous «محجوز» blocks (same chair or time is still taken).
+ */
+export async function listDayForBooking(day) {
+  const [mine, others] = await Promise.all([listRange(day, day), otherBookings(day, day)]);
+  return [...mine, ...others].sort(byTime);
+}
 export async function listForPatient(patientId) {
   return (await repos.appointments.findBy('patientId', patientId)).sort(byTime);
 }

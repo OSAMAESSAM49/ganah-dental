@@ -52,6 +52,7 @@ export async function createUser(input) {
     title: input.title?.trim() ?? '',
     roleId: input.roleId,
     isDoctor: !!input.isDoctor,
+    patientScope: input.patientScope === 'own' ? 'own' : 'all',
     color: input.color ?? USER_COLORS[count % USER_COLORS.length],
     active: true,
     mustChangePassword: true, // the new person sets their own password at first login
@@ -72,8 +73,9 @@ export async function createUser(input) {
 export async function updateUser(id, patch) {
   const me = currentUser();
   const user = await repos.users.require(id);
-  const allowed = ['displayName', 'title', 'roleId', 'isDoctor', 'color', 'active', 'permOverrides', 'dashboardCards'];
+  const allowed = ['displayName', 'title', 'roleId', 'isDoctor', 'color', 'active', 'permOverrides', 'dashboardCards', 'patientScope'];
   const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
+  if ('patientScope' in clean) clean.patientScope = clean.patientScope === 'own' ? 'own' : 'all';
   if ('displayName' in clean && !String(clean.displayName).trim()) throw new RuleError('الاسم مطلوب');
 
   const losesAdmin = user.roleId === ADMIN_ROLE_ID && user.active &&

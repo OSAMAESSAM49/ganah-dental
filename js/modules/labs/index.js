@@ -18,6 +18,7 @@ import { listItems as listTreatmentItems } from '../../services/treatment.js';
 import { listLabCases, createLabCase, updateLabCase, setLabStatus, deleteLabCase, knownLabs, isOverdue, LAB_FLOW } from '../../services/labs.js';
 import { patientAvatar } from '../patients/list.js';
 import { tr } from '../../core/i18n.js';
+import { balanceMark, loadBalances } from '../../components/balance-mark.js';
 
 const NEXT = { sent: ['received', 'استلام من المعمل'], received: ['try_in', 'تمت التجربة'], try_in: ['cemented', 'تم التركيب'] };
 
@@ -170,7 +171,7 @@ export default {
         signal, caption: 'حالات المعمل', rows: g[filter],
         empty: { icon: 'flask-conical', title: filter === 'overdue' ? 'لا توجد حالات متأخرة 🎉' : 'لا توجد حالات', hint: 'سجّل كل شغل يُرسل للمعمل لتتابع موعد رجوعه وتكلفته.' },
         columns: [
-          { key: 'patient', label: 'المريض', render: (c) => html`<a href="${href('/patients/:id', { id: c.patientId })}">${c.patientName}</a>` },
+          { key: 'patient', label: 'المريض', render: (c) => html`<a href="${href('/patients/:id', { id: c.patientId })}">${c.patientName}${balanceMark(c.patientId)}</a>` },
           { key: 'work', label: 'العمل', render: (c) => html`<strong>${LAB_WORK_TYPES[c.workType]}</strong>${c.teeth?.length ? html` <span class="ltr subtle">${c.teeth.join(',')}</span>` : ''}${c.shade ? html` · <span class="ltr">${c.shade}</span>` : ''}${c.material ? html`<br><span class="muted text-sm">${c.material}</span>` : ''}` },
           { key: 'lab', label: 'المعمل', render: (c) => c.labName },
           { key: 'dates', label: 'الإرسال / المتوقع', render: (c) => html`${formatDate(c.sentAt)}<br><span class="${isOverdue(c) ? '' : 'muted'} text-sm">${c.expectedAt ? formatDate(c.expectedAt) : '—'}</span> ${isOverdue(c) ? html`<span class="badge badge--danger">متأخر</span>` : ''}` },
@@ -182,7 +183,7 @@ export default {
         ],
       });
     };
-    const load = async () => { cases = await listLabCases(); draw(); };
+    const load = async () => { [cases] = await Promise.all([listLabCases(), loadBalances()]); draw(); };
 
     on(el, 'click', '[data-filter]', (_, b) => { filter = b.dataset.filter; draw(); }, { signal });
     on(el, 'click', '[data-new]', () => labCaseDialog(), { signal });
