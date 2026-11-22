@@ -22,8 +22,9 @@ import { patientAvatar } from './list.js';
 import { openVoiceRecorder, canRecord } from './voice-notes.js';
 import { openCasesSummary, CASE_TYPES } from '../../services/cases.js';
 import { tr, t } from '../../core/i18n.js';
-import { balanceMark, loadBalances } from '../../components/balance-mark.js';
+import { balanceMark, loadBalances, showsBalanceMarks } from '../../components/balance-mark.js';
 import { ownPatientsOnly } from '../../data/scope.js';
+import { loyaltyOn, pointsOf } from '../../services/loyalty.js';
 
 const TABS = [
   { key: 'overview', label: 'نظرة عامة', icon: 'user-round', load: () => import('./tab-overview.js') },
@@ -56,6 +57,7 @@ export default {
       lastVisit: can('appointments', 'view') ? (await listForPatient(patient.id)).filter((a) => a.status === 'done' && a.date <= todayISO()).at(-1)?.date ?? null : null,
       cases: can('treatment', 'view') ? await openCasesSummary(patient.id) : [],
       marks: await loadBalances(), // the account mark next to the name
+      points: loyaltyOn() && showsBalanceMarks() ? await pointsOf(patient.id) : null,
     });
     let summary = await loadSummary();
     // Patients with invoices: only the Admin or whoever registered them may edit or delete.
@@ -77,6 +79,7 @@ export default {
                 ${patient.isDemo ? html`<span class="badge badge--warning">بيانات تجريبية</span>` : ''}
                 ${summary.balance > 0 ? html`<a class="badge badge--danger" href="${href('/patients/:id', { id: patient.id }, { tab: 'payments' })}" data-tab-link="payments">عليه ${formatMoney(summary.balance)}</a>` : ''}
                 ${summary.balance < 0 ? html`<a class="badge badge--success" href="${href('/patients/:id', { id: patient.id }, { tab: 'payments' })}" data-tab-link="payments">رصيد مقدم ${formatMoney(-summary.balance)}</a>` : ''}
+                ${summary.points?.points ? html`<button type="button" class="badge badge--accent" data-bal="${tr`${digits(summary.points.points)} نقطة = ${formatMoney(summary.points.value)} خصم`}${summary.points.nextExpiry ? ` · ${tr`${digits(summary.points.nextExpiryPoints)} تنتهي ${formatDate(summary.points.nextExpiry)}`}` : ''}">${ico('sparkles', { size: 14 })} ${tr`نقاط الولاء: ${digits(summary.points.points)}`}</button>` : ''}
                 ${summary.lastVisit ? html`<span class="badge">آخر زيارة ${formatDate(summary.lastVisit)}</span>` : ''}
                 ${summary.cases.map((c) => html`<button type="button" class="badge badge--primary" data-cases="${c.id}">${ico('tooth', { size: 14 })} ${CASE_TYPES[c.type].label} · ${tr`الزيارة ${digits(c.visits)}`}</button>`)}
                 ${next ? html`<a class="badge badge--accent" href="${href('/appointments', {}, { view: 'day', date: next.date })}">${ico('calendar-check', { size: 14 })} الموعد القادم: ${dayLabel(next.date)} ${formatClock(next.startMin)}</a>` : ''}
@@ -110,7 +113,7 @@ export default {
 
     // keep header/banner fresh when the record changes (e.g. medical tab saves)
     const off = onEvent('data:changed', async ({ store, id }) => {
-      if (store === 'invoices' || store === 'payments' || store === 'treatmentItems') {
+      if (store === 'invoices' || store === 'payments' || store === 'treatmentItems' || store === 'loyalty') {
         changeable = await canChangePatient(patient);
         summary = await loadSummary();
         render(el.querySelector('#pf-head'), header());

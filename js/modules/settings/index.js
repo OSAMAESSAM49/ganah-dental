@@ -8,6 +8,7 @@ const TABS = [
   { key: 'backup', label: 'النسخ الاحتياطي', icon: 'database', load: () => import('./tab-backup.js') },
   { key: 'cloud', label: 'المزامنة', icon: 'cloud', load: () => import('./tab-cloud.js') },
   { key: 'appearance', label: 'المظهر والأرقام', icon: 'palette', load: () => import('./tab-appearance.js') },
+  { key: 'loyalty', label: 'برنامج الولاء', icon: 'sparkles', load: () => import('./tab-loyalty.js') },
 ];
 
 export default {

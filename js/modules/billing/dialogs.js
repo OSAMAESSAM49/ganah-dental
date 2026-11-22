@@ -15,12 +15,13 @@ import { can } from '../../core/permissions.js';
 import { searchPatients, getPatient } from '../../services/patients.js';
 import {
   uninvoicedItems, chargeAt, patientAccount, createInvoice, recordPayment, voidPayment, voidInvoice, setInstallments,
-  lineFromItem, invoiceTotals, splitInstallments, invoiceInstallments, formatInvoiceNo,
+  lineFromItem, invoiceTotals, splitInstallments, invoiceInstallments, formatInvoiceNo, redeemPoints,
 } from '../../services/billing.js';
 import { patientAvatar } from '../patients/list.js';
 import { printInvoice, printReceipt } from './print.js';
 import { setPref } from '../../core/prefs.js';
 import { tr, t } from '../../core/i18n.js';
+import { loyaltyOn, loyaltySettings, pointsOf, maxRedeemPoints } from '../../services/loyalty.js';
 
 const methodChips = (value = 'cash') => html`
   <div class="chips" role="radiogroup" aria-label="طريقة الدفع">
@@ -88,8 +89,11 @@ export async function offerInvoice(patientId) {
 }
 
 export async function openInvoiceDialog(patientId, { preselect = null } = {}) {
-  const [patient, items, account] = await Promise.all([getPatient(patientId), uninvoicedItems(patientId), patientAccount(patientId)]);
+  const [patient, items, account, pts] = await Promise.all([getPatient(patientId), uninvoicedItems(patientId), patientAccount(patientId), loyaltyOn() ? pointsOf(patientId) : null]);
+  const cfg = loyaltySettings();
+  const canUsePoints = !!pts && pts.points >= cfg.minRedeem;
   const st = {
+    usePoints: false,
     selected: new Set(preselect ?? items.map((i) => i.id)),
     extra: [],
     discountType: 'amount',
@@ -104,7 +108,10 @@ export async function openInvoiceDialog(patientId, { preselect = null } = {}) {
 
   const totals = () => {
     const lines = [...items.filter((i) => st.selected.has(i.id)).map(lineFromItem), ...st.extra.filter((l) => l.amount > 0).map((l) => ({ total: l.amount }))];
-    const t = invoiceTotals({ lines, discountType: st.discountType, discountValue: st.discountValue });
+    const t0 = invoiceTotals({ lines, discountType: st.discountType, discountValue: st.discountValue });
+    // loyalty points (as many as the rules allow on this invoice)
+    const pointsUsed = st.usePoints && canUsePoints ? maxRedeemPoints({ base: t0.total, remaining: t0.total, available: pts.points }) : 0;
+    const t = { ...t0, pointsUsed, points: pointsUsed * cfg.pointValue, total: t0.total - pointsUsed * cfg.pointValue };
     const credit = st.applyCredit ? Math.min(t.total, account.credit) : 0;
     const due = t.total - credit;
     const pay = st.payMode === 'later' ? 0 : st.payMode === 'installments' ? Math.min(due, st.payAmount ?? 0) : Math.min(due, st.payAmount ?? due);
@@ -133,6 +140,7 @@ export async function openInvoiceDialog(patientId, { preselect = null } = {}) {
       <div class="totals">
         <div class="totals__item"><div class="totals__label">الإجمالي</div><div class="totals__value">${formatMoney(t.subtotal)}</div></div>
         <div class="totals__item"><div class="totals__label">الخصم</div><div class="totals__value">${formatMoney(t.discount)}</div></div>
+        ${t.points ? html`<div class="totals__item"><div class="totals__label">${ico('sparkles', { size: 14 })} ${tr`بالنقاط (${digits(t.pointsUsed)})`}</div><div class="totals__value">${formatMoney(t.points)}</div></div>` : ''}
         ${t.credit ? html`<div class="totals__item"><div class="totals__label">من الرصيد الدائن</div><div class="totals__value">${formatMoney(t.credit)}</div></div>` : ''}
         <div class="totals__item totals__item--hero"><div class="totals__label">الإجمالي</div><div class="totals__value">${formatMoney(t.due)}</div></div>
       </div>
@@ -157,6 +165,7 @@ export async function openInvoiceDialog(patientId, { preselect = null } = {}) {
           </div>
           <span class="field__error" data-error-for="discountValue"></span>
         </fieldset>
+        ${canUsePoints ? html`<label class="check"><input type="checkbox" name="usePoints"> ${ico('sparkles', { size: 16 })} ${tr`استخدام نقاط الولاء (رصيد ${digits(pts.points)} نقطة = ${formatMoney(pts.value)})`}</label>` : ''}
         ${account.credit > 0 ? html`<label class="check"><input type="checkbox" name="applyCredit" checked> استخدام الرصيد الدائن للمريض (${formatMoney(account.credit)})</label>` : ''}
         <fieldset class="field" style="border:0;padding:0;margin:0">
           <legend class="field__label" style="margin-block-end: var(--sp-2)">الدفع</legend>
@@ -203,6 +212,7 @@ export async function openInvoiceDialog(patientId, { preselect = null } = {}) {
         if (t.dataset.item) { if (t.checked) st.selected.add(t.dataset.item); else st.selected.delete(t.dataset.item); }
         if (t.name === 'discountType') { st.discountType = /** @type {any} */ (t.value); const v = /** @type {HTMLInputElement} */ ($('[name=discountValue]')).value; st.discountValue = st.discountType === 'percent' ? Number(normalizeDigits(v)) || 0 : toPiasters(v || '0') || 0; }
         if (t.name === 'applyCredit') st.applyCredit = t.checked;
+        if (t.name === 'usePoints') { st.usePoints = t.checked; st.payAmount = null; drawPay(); }
         if (t.name === 'payMode') { st.payMode = /** @type {any} */ (t.value); st.payAmount = null; drawPay(); }
         if (t.name === 'method') st.method = t.value;
         if (t.name === 'instCount') st.instCount = Number(t.value);
@@ -234,6 +244,7 @@ export async function openInvoiceDialog(patientId, { preselect = null } = {}) {
           discountType: st.discountType,
           discountValue: st.discountValue,
           applyCredit: st.applyCredit,
+          usePoints: t.pointsUsed || false,
           payNow: t.pay > 0 ? { amount: t.pay, method: st.method } : null,
           installments,
           notes: formData(form).notes,
@@ -258,7 +269,10 @@ export async function openInvoiceDialog(patientId, { preselect = null } = {}) {
  */
 export async function openPaymentDialog(preset = {}) {
   const st = { patient: preset.patientId ? await getPatient(preset.patientId) : null, account: null, invoiceId: preset.invoiceId ?? '', date: todayISO() };
-  const loadAccount = async () => { st.account = st.patient ? await patientAccount(st.patient.id) : null; };
+  const loadAccount = async () => {
+    st.account = st.patient ? await patientAccount(st.patient.id) : null;
+    st.pts = st.patient && loyaltyOn() ? await pointsOf(st.patient.id) : null;
+  };
   await loadAccount();
 
   const openInvoices = () => (st.account?.invoices ?? []).filter((i) => i.status === 'open' || i.status === 'partial');
@@ -275,6 +289,8 @@ export async function openPaymentDialog(preset = {}) {
     const nextInst = sel ? invoiceInstallments(sel, sel.paid).find((i) => i.status !== 'paid') : null;
     const owed = invs.reduce((n, i) => n + i.remaining, 0);
     const suggested = sel ? (nextInst ? nextInst.amount - nextInst.covered : sel.remaining) : owed;
+    // loyalty points that can still go on the chosen invoice
+    const usable = sel && st.pts ? maxRedeemPoints({ base: sel.subtotal - sel.discount, already: sel.points ?? 0, remaining: sel.remaining, available: st.pts.points }) : 0;
     return html`
       <div class="appt-patient">${patientAvatar(st.patient)}<div class="grow"><strong>${st.patient.name}</strong>
         <div class="muted text-sm">المتبقي عليه: <strong>${formatMoney(Math.max(0, st.account.balance))}</strong>${st.account.credit ? tr` · رصيد مقدم ${formatMoney(st.account.credit)}` : ''}</div></div>
@@ -285,6 +301,7 @@ export async function openPaymentDialog(preset = {}) {
           <option value="" ${!st.invoiceId ? 'selected' : ''}>${invs.length ? tr`سداد الفواتير المفتوحة (الأقدم أولًا) · متبقٍ ${formatMoney(owed)}` : 'رصيد مقدم (بدون فاتورة)'}</option>
         </select></label>
       ${!sel && invs.length ? html`<p class="muted text-sm">${ico('info', { size: 14 })} يُخصم المبلغ من الفواتير المفتوحة بالأقدم أولًا، والزيادة تبقى رصيدًا مقدمًا للمريض.</p>` : ''}
+      ${usable && can('billing', 'create') ? html`<button type="button" class="btn btn--soft btn--sm" data-use-points style="align-self:flex-start">${ico('sparkles', { size: 16 })} ${tr`خصم ${formatMoney(usable * loyaltySettings().pointValue)} من الفاتورة بالنقاط (${digits(usable)} نقطة)`}</button>` : ''}
       ${nextInst ? html`<p class="muted text-sm">${ico('calendar-days', { size: 14 })} القسط المستحق ${formatDate(nextInst.dueDate)}: ${formatMoney(nextInst.amount - nextInst.covered)}${nextInst.status === 'overdue' ? ' (متأخر)' : ''}</p>` : ''}
       <label class="field"><span class="field__label">المبلغ (ج.م)<span class="req">*</span></span>
         <input class="input input--ltr" name="amount" inputmode="decimal" value="${suggested ? piastersToInput(suggested) : ''}" placeholder="0" style="font-size: var(--fs-xl); font-weight: 700">
@@ -325,6 +342,14 @@ export async function openPaymentDialog(preset = {}) {
         const pick = t.closest('[data-pick]');
         if (pick) { st.patient = await getPatient(pick.dataset.pick); await loadAccount(); redraw(); }
         if (t.closest('[data-change]')) { st.patient = null; st.invoiceId = ''; redraw(); }
+        if (t.closest('[data-use-points]')) {
+          try {
+            const n = await redeemPoints(st.invoiceId);
+            toastSuccess(tr`تم خصم ${digits(n)} نقطة من الفاتورة`);
+            await loadAccount();
+            redraw();
+          } catch (err) { toastError(err.message); }
+        }
       });
       form.addEventListener('change', (e) => {
         const t = /** @type {HTMLSelectElement} */ (e.target);

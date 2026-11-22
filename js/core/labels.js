@@ -27,6 +27,7 @@ export const ENTITY_LABELS = {
   prescriptions: 'روشتة',
   cases: 'ملف تقويم / زراعة',
   caseVisits: 'زيارة متابعة تقويم / زراعة',
+  loyalty: 'نقاط الولاء',
   media: 'صورة / أشعة / ملاحظة صوتية',
   backup: 'النسخ الاحتياطي',
   import: 'استيراد بيانات',

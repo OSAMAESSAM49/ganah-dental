@@ -13,12 +13,14 @@ import { tomorrowsReminders } from './appointments.js';
 import { overdueLabCases } from './labs.js';
 import { inventoryAlerts } from './inventory.js';
 import { backupStatus } from './backup.js';
+import { loyaltyOn, expiringSoon } from './loyalty.js';
+import { t, tr } from '../core/i18n.js';
 
 /** @typedef {{ icon: string, tone: 'danger'|'warning'|'info', title: string, sub: string, link: string }} Alert */
 
 /* The bell and the dashboard ask for the same list: work it out once and reuse it until
    something it depends on changes (or the user or the day does). */
-const SOURCES = new Set(['followUps', 'invoices', 'payments', 'appointments', 'labCases', 'inventoryItems', 'stockBatches', 'stockMovements', 'meta', 'users']);
+const SOURCES = new Set(['followUps', 'invoices', 'payments', 'appointments', 'labCases', 'inventoryItems', 'stockBatches', 'stockMovements', 'meta', 'users', 'loyalty']);
 let cache = null; // { key, promise }
 onEvent('data:changed', ({ store }) => { if (SOURCES.has(store)) cache = null; });
 onEvent('auth:changed', () => { cache = null; });
@@ -46,6 +48,11 @@ async function computeAlerts(backup) {
   if (can('billing')) {
     const overdue = (await allInstallments()).filter((i) => i.status === 'overdue');
     if (overdue.length) out.push({ icon: 'wallet', tone: 'danger', title: `${digits(overdue.length)} قسط متأخر`, sub: formatMoney(overdue.reduce((n, i) => n + i.remainingOnInstallment, 0)), link: '#/billing?tab=installments' });
+  }
+  if (can('billing') && loyaltyOn()) {
+    // points about to expire: a friendly reason to bring the patient back
+    const soon = await expiringSoon(30);
+    if (soon.length) out.push({ icon: 'sparkles', tone: 'info', title: tr`${digits(soon.length)} مريض نقاطهم تنتهي خلال 30 يومًا`, sub: t('رسالة واتساب جاهزة تفكّرهم بالخصم'), link: '#/reports?tab=loyalty' });
   }
   if (can('appointments')) {
     const pending = (await tomorrowsReminders()).filter((a) => !a.reminderSentAt);

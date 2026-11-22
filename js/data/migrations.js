@@ -202,6 +202,15 @@ export const MIGRATIONS = [
       visits.createIndex('patientId', 'patientId');
     },
   },
+  {
+    version: 10,
+    description: 'Loyalty points ledger',
+    up(db) {
+      const lp = db.createObjectStore('loyalty', { keyPath: 'id' });
+      lp.createIndex('patientId', 'patientId');
+      lp.createIndex('at', 'at');
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -211,4 +220,4 @@ export const SCHEMA_VERSION = MIGRATIONS.length;
  * A device that synced before updating skipped these rows; it reads them again from here.
  * Add every new store to this list.
  */
-export const STORE_ADDED_AT = { cases: '2026-10-30T00:00:00Z', caseVisits: '2026-10-30T00:00:00Z' };
+export const STORE_ADDED_AT = { cases: '2026-10-30T00:00:00Z', caseVisits: '2026-10-30T00:00:00Z', loyalty: '2026-11-22T00:00:00Z' };

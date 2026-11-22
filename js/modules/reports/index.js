@@ -15,6 +15,9 @@ import { mountChart, wireCharts, barList } from '../../components/chart.js';
 import { exportExcel, printReport, cellText } from '../../components/export.js';
 import { unitLabel } from '../../services/inventory.js';
 import { tr, inArabic, inArabicAsync } from '../../core/i18n.js';
+import { loyaltyOn, loyaltyReport } from '../../services/loyalty.js';
+import { whatsappLink } from '../../services/appointments.js';
+import { getSettings } from '../../data/settings.js';
 import {
   presetRange, financialReport, treatmentsReport, patientsReport, appointmentsReport, receivablesReport, inventoryReport,
 } from '../../services/reports.js';
@@ -23,6 +26,8 @@ const TABS = [
   ['finance', 'المالية', 'banknote'], ['treatments', 'العلاجات', 'tooth'], ['patients', 'المرضى', 'users'],
   ['appointments', 'المواعيد', 'calendar-days'], ['receivables', 'المستحقات', 'wallet'], ['inventory', 'المخزون', 'package'],
 ];
+/** The loyalty tab shows only while the program is on. */
+const tabsNow = () => (loyaltyOn() ? [...TABS, ['loyalty', 'الولاء', 'sparkles']] : TABS);
 const PRESETS = { month: 'هذا الشهر', lastMonth: 'الشهر الماضي', last30: 'آخر 30 يومًا', quarter: 'هذا الربع', year: 'هذه السنة', last12: 'آخر 12 شهرًا' };
 
 const money = (v) => formatMoney(v);
@@ -38,7 +43,7 @@ const moneyValue = (v) => html`${formatMoney(v, { currency: false })}<small>ج.�
 const table = ({ columns, rows, totals }) => (rows.length ? html`
   <div class="table-wrap"><table class="table table--stack">
     <thead><tr>${columns.map((c) => html`<th class="${['money', 'number', 'percent'].includes(c.type) ? 'num' : ''}">${c.header}</th>`)}</tr></thead>
-    <tbody>${rows.map((r) => html`<tr>${columns.map((c) => html`<td data-label="${c.header}" class="${['money', 'number', 'percent'].includes(c.type) ? 'num' : ''}">${c.link ? html`<a href="${c.link(r)}">${cellText(c, r)}</a>` : cellText(c, r)}</td>`)}</tr>`)}
+    <tbody>${rows.map((r) => html`<tr>${columns.map((c) => html`<td data-label="${c.header}" class="${['money', 'number', 'percent'].includes(c.type) ? 'num' : ''}">${c.link && c.link(r) ? html`<a href="${c.link(r)}" ${c.external ? html`target="_blank" rel="noopener"` : ''}>${cellText(c, r)}</a>` : c.external ? '' : cellText(c, r)}</td>`)}</tr>`)}
       ${totals ? html`<tr class="table__total">${columns.map((c) => html`<td data-label="${c.header}" class="${['money', 'number', 'percent'].includes(c.type) ? 'num' : ''}"><strong>${(c.value ? c.value(totals) : totals[c.key]) === undefined ? '' : cellText(c, totals)}</strong></td>`)}</tr>` : ''}
     </tbody></table></div>` : html`<p class="muted">لا توجد بيانات في هذه الفترة.</p>`);
 
@@ -225,12 +230,47 @@ async function inventoryTab(from, to) {
   };
 }
 
-const BUILDERS = { finance: financeTab, treatments: treatmentsTab, patients: patientsTab, appointments: appointmentsTab, receivables: receivablesTab, inventory: inventoryTab };
+async function loyaltyTab(from, to) {
+  const r = await loyaltyReport(from, to);
+  const clinic = getSettings('clinic');
+  // WhatsApp reminders are always in Arabic, like every patient message
+  const message = (x) => inArabic(() => `مرحبًا ${x.name.split(' ')[0]}، معاك ${digits(x.points)} نقطة = ${formatMoney(x.value)} خصم في ${clinic.shortName}، صالحة حتى ${formatDate(x.expiresAt)}. نسعد بزيارتك 🌿`);
+  const sections = [
+    { name: 'تنتهي قريبًا', heading: 'نقاط تنتهي خلال 30 يومًا (ذكّرهم بزيارة)', columns: [
+      { header: 'المريض', key: 'name', link: (x) => href('/patients/:id', { id: x.patientId }, { tab: 'payments' }) },
+      { header: 'النقاط', key: 'points', type: 'number' },
+      { header: 'قيمتها', key: 'value', type: 'money' },
+      { header: 'تنتهي', key: 'expiresAt', type: 'date' },
+      { header: 'تذكير', key: 'wa', value: () => 'واتساب', link: (x) => whatsappLink(x.phone, message(x)) || null, external: true },
+    ], rows: r.expiring },
+    { name: 'الدعوات', heading: 'المرضى اللي دعوا مرضى جدد', columns: [
+      { header: 'المريض', key: 'name', link: (x) => href('/patients/:id', { id: x.patientId }, { tab: 'payments' }) },
+      { header: 'مرضى جدد', key: 'count', type: 'number' },
+      { header: 'نقاط الدعوة', key: 'points', type: 'number' },
+    ], rows: r.referrals },
+  ];
+  return {
+    summary: [['نقاط مُنحت', digits(r.earned + r.bonus)], ['نقاط استُخدمت', money(r.value.used)], ['رصيد المرضى الحالي', money(r.value.held)]],
+    view: html`
+      <div class="stat-grid">
+        ${stat('رصيد نقاط المرضى الآن', moneyValue(r.value.held), tr`${digits(r.held)} نقطة — خصومات وعدت بها العيادة`, true)}
+        ${stat('نقاط على المدفوعات', digits(r.earned), money(r.value.earned))}
+        ${stat('نقاط الدعوات والهدايا', digits(r.bonus), money(r.value.bonus))}
+        ${stat('خصومات استُخدمت', moneyValue(r.value.used), tr`عدد النقاط: ${digits(r.used)}`)}
+        ${stat('نقاط انتهت', digits(r.expired), money(r.value.expired))}
+      </div>
+      <div class="bento">${sections.map((x) => card(x.heading, table(x)))}</div>`,
+    charts: {},
+    sections,
+  };
+}
+
+const BUILDERS = { finance: financeTab, treatments: treatmentsTab, patients: patientsTab, appointments: appointmentsTab, receivables: receivablesTab, inventory: inventoryTab, loyalty: loyaltyTab };
 
 export default {
   title: 'التقارير',
   async render({ el, query, signal }) {
-    const tab = BUILDERS[query.tab] ? query.tab : 'finance';
+    const tab = BUILDERS[query.tab] && tabsNow().some(([k]) => k === query.tab) ? query.tab : 'finance';
     const preset = PRESETS[query.preset] ? query.preset : (query.from && query.to ? '' : 'month');
     const [from, to] = preset ? presetRange(preset) : [query.from, query.to];
     const canExport = can('reports', 'export');
@@ -245,7 +285,7 @@ export default {
           <button type="button" class="btn btn--primary" data-xlsx>${ico('file-spreadsheet')} Excel</button>` : ''}</div>
       </header>
       <nav class="tabs" aria-label="أنواع التقارير">
-        ${TABS.map(([k, label, icon]) => html`<a class="tab" href="${href('/reports', {}, { ...qs(), tab: k })}" aria-selected="${String(k === tab)}">${ico(icon, { size: 18 })} ${label}</a>`)}
+        ${tabsNow().map(([k, label, icon]) => html`<a class="tab" href="${href('/reports', {}, { ...qs(), tab: k })}" aria-selected="${String(k === tab)}">${ico(icon, { size: 18 })} ${label}</a>`)}
       </nav>
       ${tab === 'receivables' ? html`<p class="muted" style="margin-block-end: var(--sp-4)">${ico('info', { size: 16 })} المستحقات تُحسب حتى اليوم، ولا تتأثر بالفترة.</p>` : html`
         <form class="period-bar" id="rp-form" novalidate>
@@ -281,7 +321,7 @@ export default {
     }
     wireCharts(body, signal);
 
-    const tabLabel = TABS.find(([k]) => k === tab)[1];
+    const tabLabel = tabsNow().find(([k]) => k === tab)[1];
     const sub = built.noPeriod ? tr`حتى ${formatDate(todayISO())}` : periodText;
     on(el, 'click', '[data-xlsx]', async (_, b) => {
       b.disabled = true;

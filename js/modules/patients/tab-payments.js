@@ -1,8 +1,8 @@
 /** Patient file → account: balance, unbilled work, invoices, payments, installments, ledger. */
-import { html, ico, render, on } from '../../core/dom.js';
+import { html, ico, render, on, keep } from '../../core/dom.js';
 import { formatMoney, formatDate, formatDateTime, digits } from '../../core/format.js';
 import { PAYMENT_METHODS, INVOICE_STATUS } from '../../core/labels.js';
-import { can, ownsOrAdmin } from '../../core/permissions.js';
+import { can, ownsOrAdmin, isAdmin } from '../../core/permissions.js';
 import { onEvent } from '../../core/bus.js';
 import { openMenu } from '../../components/menu.js';
 import { emptyState } from '../../components/states.js';
@@ -10,14 +10,17 @@ import { toastSuccess } from '../../components/toast.js';
 import { patientAccount, applyCreditToOpenInvoices, uninvoicedItems, invoiceInstallments, formatInvoiceNo, formatReceiptNo, lineFromItem } from '../../services/billing.js';
 import { openInvoiceDialog, openPaymentDialog, voidPaymentFlow, voidInvoiceFlow, editInstallmentsDialog } from '../billing/dialogs.js';
 import { printInvoice, printReceipt, choosePrintSize } from '../billing/print.js';
-import { tr } from '../../core/i18n.js';
+import { tr, t } from '../../core/i18n.js';
+import { loyaltyOn, pointsOf, adjustPoints, LOYALTY_KINDS } from '../../services/loyalty.js';
+import { openModal } from '../../components/modal.js';
+import { normalizeDigits } from '../../core/text.js';
 
 const INST_STATUS = { paid: ['مدفوع', 'success'], partial: ['جزئي', 'warning'], due: ['لم يحن', ''], overdue: ['متأخر', 'danger'] };
 
 export async function renderTab({ body, patient, signal }) {
   const p = patient();
   const perm = { create: can('billing', 'create'), void: can('billing', 'delete') };
-  let acc = null, unbilled = [], view = 'invoices';
+  let acc = null, unbilled = [], view = 'invoices', pts = null;
 
   const draw = () => {
     const unbilledTotal = unbilled.reduce((n, i) => n + lineFromItem(i).total, 0);
@@ -28,6 +31,7 @@ export async function renderTab({ body, patient, signal }) {
           <div class="totals__item"><div class="totals__label">إجمالي الفواتير</div><div class="totals__value">${formatMoney(acc.billed)}</div></div>
           <div class="totals__item"><div class="totals__label">إجمالي المدفوع</div><div class="totals__value">${formatMoney(acc.paid)}</div></div>
           ${acc.credit ? html`<div class="totals__item"><div class="totals__label">رصيد مقدم</div><div class="totals__value">${formatMoney(acc.credit)}</div></div>` : ''}
+          ${pts ? html`<div class="totals__item"><div class="totals__label">${ico('sparkles', { size: 14 })} نقاط الولاء</div><div class="totals__value">${digits(pts.points)} <small class="muted">= ${formatMoney(pts.value)}</small></div>${pts.nextExpiry ? html`<div class="muted text-sm">${tr`${digits(pts.nextExpiryPoints)} نقطة تنتهي ${formatDate(pts.nextExpiry)}`}</div>` : ''}</div>` : ''}
           ${unbilled.length ? html`<div class="totals__item"><div class="totals__label">علاجات لم تُفوتر</div><div class="totals__value">${formatMoney(unbilledTotal)}</div></div>` : ''}
         </div>
 
@@ -50,6 +54,7 @@ export async function renderTab({ body, patient, signal }) {
             <label><input type="radio" name="accView" value="invoices" ${view === 'invoices' ? 'checked' : ''}><span>الفواتير</span></label>
             <label><input type="radio" name="accView" value="payments" ${view === 'payments' ? 'checked' : ''}><span>المدفوعات</span></label>
             <label><input type="radio" name="accView" value="ledger" ${view === 'ledger' ? 'checked' : ''}><span>كشف الحساب</span></label>
+            ${pts ? html`<label><input type="radio" name="accView" value="points" ${view === 'points' ? 'checked' : ''}><span>النقاط</span></label>` : ''}
           </div>
           <div class="grow"></div>
           ${perm.create ? html`
@@ -57,7 +62,7 @@ export async function renderTab({ body, patient, signal }) {
             <button type="button" class="btn btn--accent btn--sm" data-pay>${ico('banknote', { size: 18 })} تسجيل دفعة</button>` : ''}
         </div>
 
-        <div id="acc-body">${view === 'invoices' ? invoicesMarkup() : view === 'payments' ? paymentsMarkup() : ledgerMarkup()}</div>
+        <div id="acc-body">${view === 'invoices' ? invoicesMarkup() : view === 'payments' ? paymentsMarkup() : view === 'points' && pts ? pointsMarkup() : ledgerMarkup()}</div>
       </div>`);
   };
 
@@ -78,7 +83,7 @@ export async function renderTab({ body, patient, signal }) {
       </div>
       <div class="card__body">
         <div class="row" style="gap: var(--sp-6)">
-          <span>المستحق: <strong>${formatMoney(inv.total)}</strong>${inv.discount ? html` <span class="muted text-sm">(بعد خصم ${formatMoney(inv.discount)})</span>` : ''}</span>
+          <span>المستحق: <strong>${formatMoney(inv.total)}</strong>${inv.discount ? html` <span class="muted text-sm">(بعد خصم ${formatMoney(inv.discount)})</span>` : ''}${inv.points ? html` <span class="muted text-sm">(${tr`منها ${formatMoney(inv.points)} بالنقاط`})</span>` : ''}</span>
           <span>المدفوع: <strong>${formatMoney(inv.paid)}</strong></span>
           ${inv.status !== 'void' ? html`<span>المتبقي: <strong style="color: ${inv.remaining ? 'var(--c-danger)' : 'var(--c-success)'}">${formatMoney(inv.remaining)}</strong></span>` : html`<span class="muted">سبب الإلغاء: ${inv.voidReason}</span>`}
         </div>
@@ -121,7 +126,18 @@ export async function renderTab({ body, patient, signal }) {
       </tr>`)}</tbody>
     </table></div>` : html`<div class="card">${emptyState({ icon: 'scroll-text', title: 'لا توجد حركات بعد' })}</div>`);
 
-  const load = async () => { [acc, unbilled] = await Promise.all([patientAccount(p.id), uninvoicedItems(p.id)]); draw(); };
+  /** Loyalty points: every movement, newest first; the Admin can add or take points. */
+  const pointsMarkup = () => html`
+    <div class="stack-sm">
+      ${isAdmin() ? html`<div><button type="button" class="btn btn--soft btn--sm" data-adjust-points>${ico('pencil', { size: 16 })} إضافة / خصم نقاط</button></div>` : ''}
+      ${pts.entries.length ? html`<ul class="list">${pts.entries.map((e) => html`<li class="list__item">
+        <span class="list__main"><span class="list__title">${LOYALTY_KINDS[e.kind] ?? e.kind}${e.note ? html` — ${keep(e.note)}` : ''}</span>
+          <span class="list__meta">${formatDateTime(e.at)}${e.userName ? ` · ${e.userName}` : ''}${e.expiresAt && e.points > 0 ? html` · ${tr`تنتهي ${formatDate(e.expiresAt)}`}` : ''}</span></span>
+        <strong class="num ltr" style="color: ${e.points > 0 ? 'var(--c-success)' : 'var(--c-danger)'}">${e.points > 0 ? '+' : ''}${digits(e.points)}</strong></li>`)}</ul>`
+        : html`<p class="muted">لم يكسب المريض نقاطًا بعد.</p>`}
+    </div>`;
+
+  const load = async () => { [acc, unbilled, pts] = await Promise.all([patientAccount(p.id), uninvoicedItems(p.id), loyaltyOn() ? pointsOf(p.id) : null]); draw(); };
 
   body.addEventListener('change', (e) => {
     const t = /** @type {HTMLInputElement} */ (e.target);
@@ -145,7 +161,25 @@ export async function renderTab({ body, patient, signal }) {
     ] });
   }, { signal });
 
-  const off = onEvent('data:changed', ({ store }) => { if (['invoices', 'payments', 'treatmentItems'].includes(store)) load(); });
+  on(body, 'click', '[data-adjust-points]', async () => {
+    const res = await openModal({
+      title: 'إضافة / خصم نقاط', icon: 'sparkles',
+      body: html`<div class="stack">
+        <label class="field"><span class="field__label">عدد النقاط (بالسالب للخصم)</span><input class="input input--ltr" name="points" inputmode="numeric" placeholder="50 أو ‎-50"></label>
+        <label class="field"><span class="field__label">السبب<span class="req">*</span></span><input class="input" name="reason" placeholder="مثال: تقييم على جوجل"></label>
+        <span class="field__error" id="adj-err" role="alert"></span></div>`,
+      actions: [{ label: 'حفظ', value: 'save', variant: 'primary' }, { label: 'إلغاء', value: null }],
+      async beforeClose(v, d) {
+        if (v !== 'save') return true;
+        try {
+          await adjustPoints(p.id, Number(normalizeDigits(d.querySelector('[name="points"]').value).replace(/[^0-9-]/g, '')), d.querySelector('[name="reason"]').value);
+          return true;
+        } catch (err) { d.querySelector('#adj-err').textContent = t(err.message); return false; }
+      },
+    });
+    if (res === 'save') toastSuccess('تم تعديل النقاط');
+  }, { signal });
+  const off = onEvent('data:changed', ({ store }) => { if (['invoices', 'payments', 'treatmentItems', 'loyalty'].includes(store)) load(); });
   await load();
   return off;
 }

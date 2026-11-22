@@ -17,6 +17,8 @@ import { patientAvatar } from './list.js';
 import { tr, t } from '../../core/i18n.js';
 import { repos } from '../../data/index.js';
 import { ownPatientsOnly, limitedToOwn } from '../../data/scope.js';
+import { loyaltyOn } from '../../services/loyalty.js';
+import { patientPicker, wirePatientPicker } from '../../components/patient-picker.js';
 
 export default {
   async render({ el, params, signal }) {
@@ -32,6 +34,10 @@ export default {
     }
     const p = patient ?? { name: '', gender: '', medical: {} };
     // Doctors who see only their own patients: the patient belongs to one of them, or to the clinic.
+    // Loyalty referral: who referred this patient (they get points once the new patient pays).
+    const REFERRAL_BY_PATIENT = ['patient', 'friend'];
+    let referredBy = p.referredBy ?? null;
+    const referrer = loyaltyOn() && referredBy ? await getPatient(referredBy) : null;
     const owners = ownPatientsOnly() ? [] : (await repos.users.list()).filter((u) => u.active && limitedToOwn(u));
     let photo = p.photo ?? null;
     let dobMode = p.dobEstimated ? 'age' : 'dob';
@@ -101,6 +107,7 @@ export default {
             <div class="chips" role="radiogroup" aria-label="مصدر المعرفة">
               ${Object.entries(REFERRAL_SOURCES).map(([k, v]) => html`<label class="chip"><input type="radio" name="referralSource" value="${k}" ${p.referralSource === k ? 'checked' : ''}>${v}</label>`)}
             </div>
+            ${loyaltyOn() ? html`<div id="ref-box" ${REFERRAL_BY_PATIENT.includes(p.referralSource) ? '' : 'hidden'}>${patientPicker({ patient: referrer, label: 'مين رشّح المريض؟ (يكسب نقاط دعوة)', required: false })}</div>` : ''}
             ${textField({ name: 'referralNote', label: 'تفاصيل (اختياري)', value: p.referralNote ?? '', placeholder: 'مثال: من طرف المريضة سارة محمود' })}
           </div>
         </section>
@@ -122,6 +129,8 @@ export default {
 
     const form = /** @type {HTMLFormElement} */ (el.querySelector('#pform'));
     enhanceDateFields(form, signal);
+    const refBox = /** @type {HTMLElement} */ (form.querySelector('#ref-box'));
+    if (refBox) wirePatientPicker(refBox, (x) => { referredBy = x && x.id !== p.id ? x.id : null; markDirty(); }, { label: 'مين رشّح المريض؟ (يكسب نقاط دعوة)', required: false, focus: false });
 
     let dirty = false;
     const markDirty = () => {
@@ -134,6 +143,7 @@ export default {
       markDirty();
       const t = /** @type {HTMLInputElement} */ (e.target);
       if (t.name === 'gender') form.querySelector('[data-medical]').dataset.gender = t.value;
+      if (t.name === 'referralSource' && refBox) refBox.hidden = !REFERRAL_BY_PATIENT.includes(t.value);
       if (t.name === 'dobMode') {
         dobMode = t.value;
         form.querySelector('#dob-wrap').hidden = dobMode !== 'dob';
@@ -181,6 +191,7 @@ export default {
         address: data.address, occupation: data.occupation,
         referralSource: data.referralSource, referralNote: data.referralNote, notes: data.notes, photo,
         ...(owners.length ? { doctorId: data.doctorId || null } : {}),
+        ...(refBox ? { referredBy: REFERRAL_BY_PATIENT.includes(data.referralSource) ? referredBy : null } : {}),
       };
 
       if (data.phone) {

@@ -9,6 +9,7 @@ import { printHTML } from '../../components/print.js';
 import { openMenu } from '../../components/menu.js';
 import { invoiceState, invoiceInstallments, patientAccount, formatInvoiceNo, formatReceiptNo, dailyClosing } from '../../services/billing.js';
 import { tr, inArabicAsync } from '../../core/i18n.js';
+import { loyaltyOn, pointsOf } from '../../services/loyalty.js';
 
 /** Small menu to choose paper size, remembering the last choice. */
 export function choosePrintSize(anchor, print) {
@@ -56,6 +57,7 @@ async function invoicePrint(invoiceId, size) {
       <hr class="th-sep">
       ${row('الإجمالي', formatMoney(st.subtotal))}
       ${st.discount ? row('خصم', formatMoney(st.discount)) : ''}
+      ${st.points ? row(tr`خصم بالنقاط (${digits(inv.pointsUsed ?? 0)})`, formatMoney(st.points)) : ''}
       ${row('الإجمالي', formatMoney(st.total), true)}
       ${row('المدفوع', formatMoney(st.paid))}
       ${row('المتبقي', formatMoney(st.remaining), true)}
@@ -83,6 +85,7 @@ async function invoicePrint(invoiceId, size) {
     <table class="print-table" style="inline-size: 55%; margin-inline-start: auto; margin-block-start: 3mm"><tbody>
       <tr><th>الإجمالي</th><td class="num">${formatMoney(st.subtotal)}</td></tr>
       ${st.discount ? html`<tr><th>خصم${inv.discountType === 'percent' ? ` (${digits(inv.discountValue)}%)` : ''}</th><td class="num">${formatMoney(st.discount)}</td></tr>` : ''}
+      ${st.points ? html`<tr><th>${tr`خصم بالنقاط (${digits(inv.pointsUsed ?? 0)} نقطة)`}</th><td class="num">${formatMoney(st.points)}</td></tr>` : ''}
       <tr><th>الإجمالي</th><td class="num"><strong>${formatMoney(st.total)}</strong></td></tr>
       ${inv.appliedCredit ? html`<tr><th>من الرصيد المقدم</th><td class="num">${formatMoney(inv.appliedCredit)}</td></tr>` : ''}
       <tr><th>المدفوع</th><td class="num">${formatMoney(st.paid)}</td></tr>
@@ -110,6 +113,7 @@ async function printReceiptAr(paymentId, size) {
   const account = await patientAccount(p.patientId);
   const invState = inv ? invoiceState(inv, await repos.payments.findBy('invoiceId', inv.id)) : null;
   const no = formatReceiptNo(p.receiptNo);
+  const pts = await pointsLine(p);
 
   if (size === '80mm') {
     printHTML(html`<div class="th">
@@ -123,6 +127,7 @@ async function printReceiptAr(paymentId, size) {
       ${row('عن', inv ? tr`فاتورة ${formatInvoiceNo(inv.number)}` : 'رصيد مقدم')}
       ${invState ? row('المتبقي على الفاتورة', formatMoney(invState.remaining)) : ''}
       ${row('إجمالي المتبقي', formatMoney(Math.max(0, account.balance)), true)}
+      ${pts ? html`<hr class="th-sep"><div class="th-center th-small">${pts}</div>` : ''}
       ${p.voided ? html`<div class="th-center th-strong">— إيصال مُبطل —</div>` : ''}
       <hr class="th-sep">
       <div class="th-small">المستلم: ${p.userName ?? ''}</div>
@@ -146,10 +151,24 @@ async function printReceiptAr(paymentId, size) {
         ${invState ? html`<tr><th>المتبقي على الفاتورة</th><td class="num">${formatMoney(invState.remaining)}</td></tr>` : ''}
         <tr><th>إجمالي المتبقي على المريض</th><td class="num">${formatMoney(Math.max(0, account.balance))}</td></tr>
         ${p.note ? html`<tr><th>ملاحظة</th><td>${p.note}</td></tr>` : ''}
+        ${pts ? html`<tr><th>نقاط الولاء</th><td>${pts}</td></tr>` : ''}
       </tbody></table>
       ${p.voided ? html`<p style="color:#C1272D; font-weight:700; margin-block-start: 4mm">إيصال مُبطل: ${p.voidReason}</p>` : ''}
       <div style="display:flex; justify-content: space-between; margin-block-start: 14mm"><span>المستلم: ${p.userName ?? ''}</span><span>التوقيع: ....................</span></div>
     </div>`, { title: 'إيصال استلام نقدية' });
+}
+
+/** «كسبت 20 نقطة · رصيدك 320 نقطة = 160 ج.م · تنتهي 120 نقطة 03/2027» (empty when the program is off). */
+async function pointsLine(payment) {
+  if (!loyaltyOn() || payment.voided) return '';
+  const earned = await repos.loyalty.get(`earn-${payment.id}`);
+  const now = await pointsOf(payment.patientId);
+  if (!earned && !now.points) return '';
+  return [
+    earned ? tr`كسبت ${digits(earned.points)} نقطة` : '',
+    tr`رصيدك ${digits(now.points)} نقطة = ${formatMoney(now.value)}`,
+    now.nextExpiry ? tr`تنتهي ${digits(now.nextExpiryPoints)} نقطة ${formatDate(now.nextExpiry)}` : '',
+  ].filter(Boolean).join(' · ');
 }
 
 /* ---------- Daily closing ---------- */

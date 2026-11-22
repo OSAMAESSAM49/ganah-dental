@@ -21,6 +21,7 @@ import { ownsOrAdmin } from '../core/permissions.js';
 import { todayISO, toISODate } from '../core/format.js';
 import { itemMath } from './treatment.js';
 import { logEvent } from './audit.js';
+import { loyaltyOn, loyaltySettings, pointsOf, maxRedeemPoints, recordRedeem, earnForPayment, reverseForPayment, restoreForInvoice, referralCheck } from './loyalty.js';
 
 export class BillingError extends Error {
   constructor(message) { super(message); this.name = 'BillingError'; }
@@ -38,19 +39,21 @@ export function invoiceTotals(inv) {
     ? Math.round((subtotal * Math.min(100, Math.max(0, Number(inv.discountValue) || 0))) / 100)
     : Math.round(Number(inv.discountValue) || 0);
   const discount = Math.min(subtotal, Math.max(0, raw));
-  return { subtotal, discount, total: subtotal - discount };
+  // loyalty points used on this invoice (a discount too, kept apart so it can be reported)
+  const points = Math.min(subtotal - discount, Math.max(0, Math.round(inv.pointsDiscount ?? 0)));
+  return { subtotal, discount, points, total: subtotal - discount - points };
 }
 
 /** Status of an invoice given its (non-void) linked payments. */
 export function invoiceState(inv, payments) {
-  const { subtotal, discount, total } = invoiceTotals(inv);
+  const { subtotal, discount, points, total } = invoiceTotals(inv);
   const paid = payments.filter((p) => p.invoiceId === inv.id && !p.voided).reduce((n, p) => n + p.amount, 0) + (inv.appliedCredit ?? 0);
   const remaining = Math.max(0, total - paid);
   let status = 'open';
   if (inv.status === 'void') status = 'void';
   else if (total === 0 || paid >= total) status = 'paid';
   else if (paid > 0) status = 'partial';
-  return { subtotal, discount, total, paid, remaining, status };
+  return { subtotal, discount, points, total, paid, remaining, status };
 }
 
 /**
@@ -173,6 +176,16 @@ export async function createInvoice(input) {
   if (!lines.length) throw new BillingError('اختر بندًا واحدًا على الأقل');
 
   const draft = { lines, discountType: input.discountType === 'percent' ? 'percent' : 'amount', discountValue: Math.max(0, Number(input.discountValue) || 0) };
+  const base = invoiceTotals(draft).total;
+  // Loyalty points as a discount (capped by the program's rules), before credit and payments.
+  let pointsUsed = 0;
+  if (input.usePoints && loyaltyOn()) {
+    const { points: available } = await pointsOf(patient.id);
+    pointsUsed = maxRedeemPoints({ base, remaining: base, available });
+    if (input.usePoints !== true) pointsUsed = Math.min(pointsUsed, Math.max(0, Math.floor(input.usePoints)));
+  }
+  draft.pointsDiscount = pointsUsed * loyaltySettings().pointValue;
+  draft.pointsUsed = pointsUsed;
   const { total } = invoiceTotals(draft);
 
   let appliedCredit = 0;
@@ -201,6 +214,7 @@ export async function createInvoice(input) {
     voidReason: '',
   });
   for (const it of items) await repos.treatmentItems.update(it.id, { invoiceId: invoice.id });
+  if (pointsUsed) await recordRedeem(patient.id, invoice.id, pointsUsed);
   let payment = null;
   if (payNow) payment = await recordPayment({ patientId: patient.id, invoiceId: invoice.id, amount: payNow.amount, method: payNow.method, date: invoice.date });
   else await refreshInvoiceStatus(invoice.id);
@@ -247,6 +261,8 @@ export async function recordPayment(input) {
     voided: false,
     voidReason: '',
   });
+  await earnForPayment(payment);
+  await referralCheck(patient.id);
   if (payment.invoiceId) {
     await refreshInvoiceStatus(payment.invoiceId);
     return payment;
@@ -310,6 +326,7 @@ export async function voidPayment(id, reason) {
   const updated = await repos.payments.update(id, { voided: true, voidReason: reason.trim(), voidedAt: new Date().toISOString(), voidedBy: me?.displayName ?? null });
   if (p.invoiceId) await refreshInvoiceStatus(p.invoiceId);
   else await takeBackOverusedCredit(p.patientId);
+  await reverseForPayment(p);
   return updated;
 }
 
@@ -326,7 +343,29 @@ export async function voidInvoice(id, reason) {
   for (const l of inv.lines) if (l.treatmentItemId) await repos.treatmentItems.update(l.treatmentItemId, { invoiceId: null });
   const payments = (await repos.payments.findBy('invoiceId', id)).filter((p) => !p.voided);
   for (const p of payments) await repos.payments.update(p.id, { invoiceId: null, note: `${p.note ? `${p.note} · ` : ''}كانت على ${formatInvoiceNo(inv.number)} المُبطلة` });
+  await restoreForInvoice(inv);
   return repos.invoices.update(id, { status: 'void', appliedCredit: 0, voidReason: reason.trim(), voidedAt: new Date().toISOString(), voidedBy: me?.displayName ?? null });
+}
+
+/**
+ * Uses loyalty points on an open invoice (e.g. at the desk while paying): as many as the
+ * rules allow, or fewer when `points` is given. @returns {Promise<number>} points used
+ */
+export async function redeemPoints(invoiceId, points = null) {
+  if (!loyaltyOn()) throw new BillingError('برنامج الولاء غير مفعّل');
+  const inv = await repos.invoices.require(invoiceId);
+  if (inv.status === 'void') throw new BillingError('لا يمكن استخدام النقاط على فاتورة مُبطلة');
+  const { remaining } = invoiceState(inv, await repos.payments.findBy('invoiceId', inv.id));
+  const t = invoiceTotals(inv);
+  const { points: available } = await pointsOf(inv.patientId);
+  let n = maxRedeemPoints({ base: t.subtotal - t.discount, already: t.points, remaining, available });
+  if (points !== null) n = Math.min(n, Math.max(0, Math.floor(points)));
+  if (!n) throw new BillingError('لا توجد نقاط كافية لاستخدامها على هذه الفاتورة');
+  await repos.invoices.update(inv.id, { pointsDiscount: (inv.pointsDiscount ?? 0) + n * loyaltySettings().pointValue, pointsUsed: (inv.pointsUsed ?? 0) + n });
+  await recordRedeem(inv.patientId, inv.id, n);
+  await refreshInvoiceStatus(inv.id);
+  await logEvent({ action: 'update', entity: 'invoices', entityId: inv.id, summary: `استخدام ${n} نقطة على ${formatInvoiceNo(inv.number)}` });
+  return n;
 }
 
 /** Replaces the installment plan of an invoice (must sum to what is left to pay). */

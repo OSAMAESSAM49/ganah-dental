@@ -14,7 +14,7 @@ import { ADMIN_ROLE_ID } from '../core/permissions.js';
 
 /** Stores whose records belong to a patient (record.patientId). */
 const LINKED = new Set(['appointments', 'treatmentPlans', 'treatmentItems', 'toothEvents', 'invoices', 'payments',
-  'followUps', 'prescriptions', 'labCases', 'media', 'cases', 'caseVisits']);
+  'followUps', 'prescriptions', 'labCases', 'media', 'cases', 'caseVisits', 'loyalty']);
 /** The clinic's own money: never shown to a doctor limited to their patients. */
 const CLINIC_MONEY = new Set(['expenses', 'recurringExpenses']);
 

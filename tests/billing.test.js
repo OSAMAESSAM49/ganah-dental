@@ -4,9 +4,9 @@ import { invoiceTotals, invoiceState, installmentsState, invoiceInstallments, sp
 describe('billing math', () => {
   test('invoice totals with amount and percent discounts', () => {
     const lines = [{ total: 80000 }, { total: 40000 }];
-    assert.deepEqual(invoiceTotals({ lines }), { subtotal: 120000, discount: 0, total: 120000 });
-    assert.deepEqual(invoiceTotals({ lines, discountType: 'percent', discountValue: 10 }), { subtotal: 120000, discount: 12000, total: 108000 });
-    assert.deepEqual(invoiceTotals({ lines, discountType: 'amount', discountValue: 999999 }), { subtotal: 120000, discount: 120000, total: 0 });
+    assert.deepEqual(invoiceTotals({ lines }), { subtotal: 120000, discount: 0, points: 0, total: 120000 });
+    assert.deepEqual(invoiceTotals({ lines, discountType: 'percent', discountValue: 10 }), { subtotal: 120000, discount: 12000, points: 0, total: 108000 });
+    assert.deepEqual(invoiceTotals({ lines, discountType: 'amount', discountValue: 999999 }), { subtotal: 120000, discount: 120000, points: 0, total: 0 });
   });
   test('invoice state: open → partial → paid, credit counts as paid, voided payments ignored', () => {
     const inv = { id: 'i1', lines: [{ total: 100000 }], appliedCredit: 0 };

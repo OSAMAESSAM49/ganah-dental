@@ -90,6 +90,7 @@ function clean(input) {
     occupation: String(input.occupation ?? '').trim(),
     referralSource: input.referralSource || '',
     referralNote: String(input.referralNote ?? '').trim(),
+    referredBy: input.referredBy || null, // the patient who referred them (loyalty referral bonus)
     notes: String(input.notes ?? '').trim(),
     doctorId: input.doctorId || null, // responsible doctor (doctors limited to their own patients see only theirs)
   };

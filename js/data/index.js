@@ -62,6 +62,7 @@ export async function initData({ name = DB_NAME, ...handlers } = {}) {
   repos.prescriptions = new Repository(adapter, 'prescriptions', { softDelete: true });
   repos.cases = new Repository(adapter, 'cases', { softDelete: true });
   repos.caseVisits = new Repository(adapter, 'caseVisits');
+  repos.loyalty = new Repository(adapter, 'loyalty');
   return adapter;
 }
 

@@ -30,6 +30,7 @@ import { applyLanguage, loadLanguage, lang, isEnglish, rememberLanguage } from '
 import { closeAllModals, dismissTopModal, hasDirtyModal } from './components/modal.js';
 import { closeMenu } from './components/menu.js';
 import { installPatientScope } from './data/scope.js';
+import { loyaltyOn, expireDue } from './services/loyalty.js';
 
 applyTheme();
 applyLanguage();
@@ -188,6 +189,8 @@ async function boot() {
 
   // Recurring monthly expenses are created when the app opens (no background jobs on a static site).
   if (setupDone) generateRecurringExpenses().catch((err) => console.warn('[boot] recurring expenses', err));
+  // Loyalty points past their date are written off the same way.
+  if (setupDone && loyaltyOn()) expireDue().catch((err) => console.warn('[boot] loyalty expiry', err));
 
   registerServiceWorker();
   hideSplash();
