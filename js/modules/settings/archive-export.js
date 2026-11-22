@@ -113,9 +113,11 @@ const own = (cols, rows) => cols.filter((c) => c.key !== 'fileNo' && c.key !== '
   return v !== '' && v != null && !(Array.isArray(v) && !v.length);
 }));
 
-function patientSection(p, a) {
+/** One patient's section; money: false leaves out invoices, payments and the account line. */
+export function patientSection(p, a, { money = true } = {}) {
   const of = (key) => a[key].filter((r) => r.patientId === p.id);
-  const sections = [['appointments', 'المواعيد'], ['treatments', 'العلاجات'], ['invoices', 'الفواتير'], ['payments', 'المدفوعات'], ['prescriptions', 'الروشتات'], ['followUps', 'المتابعات'], ['labCases', 'حالات المعمل']];
+  const sections = [['appointments', 'المواعيد'], ['treatments', 'العلاجات'], ['invoices', 'الفواتير'], ['payments', 'المدفوعات'], ['prescriptions', 'الروشتات'], ['followUps', 'المتابعات'], ['labCases', 'حالات المعمل']]
+    .filter(([key]) => money || (key !== 'invoices' && key !== 'payments'));
   const m = p.medical ?? {};
   return html`<section class="arch-patient">
     <h2 class="arch-patient__name">${p.name} <span class="ltr">${digits(p.fileNo)}</span>${p.deletedAt ? ' (محذوف)' : ''}${p.isDemo ? ' (تجريبي)' : ''}</h2>
@@ -130,7 +132,7 @@ function patientSection(p, a) {
     </div>
     <p class="arch-med"><strong>التاريخ الطبي:</strong> ${p.medicalText || 'لا يوجد'}${m.allergyOther ? tr` · حساسية أخرى: ${m.allergyOther}` : ''}${m.medications ? tr` · الأدوية: ${m.medications}` : ''}${m.notes ? ` · ${m.notes}` : ''}</p>
     ${p.notes ? html`<p class="arch-med"><strong>ملاحظات:</strong> ${p.notes}</p>` : ''}
-    <p class="arch-med"><strong>الحساب:</strong> الفواتير ${formatMoney(p.billed)} · المدفوع ${formatMoney(p.paid)} · <strong>المتبقي ${formatMoney(p.balance)}</strong></p>
+    ${money ? html`<p class="arch-med"><strong>الحساب:</strong> الفواتير ${formatMoney(p.billed)} · المدفوع ${formatMoney(p.paid)} · <strong>المتبقي ${formatMoney(p.balance)}</strong></p>` : ''}
     ${sections.map(([key, heading]) => {
       const rows = of(key);
       return rows.length ? html`<h3 class="print-sub">${heading} (${digits(rows.length)})</h3>${printTable({ columns: own(COLS[key], rows), rows })}` : '';

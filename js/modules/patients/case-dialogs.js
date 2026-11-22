@@ -391,7 +391,7 @@ async function visitForm(c, visit, last) {
 }
 
 /** Short lines describing a visit. */
-function visitSummary(c, v) {
+export function visitSummary(c, v) {
   const x = v.data ?? {};
   const lines = [];
   if (c.type === 'ortho') {

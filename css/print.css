@@ -101,3 +101,12 @@ body[data-print="a5"] #print-root { page: rx; }
   .arch-patient .print-table { font-size: 8.5pt; }
   .arch-patient .print-table th, .arch-patient .print-table td { padding: 1mm 1.5mm; }
 }
+
+/* One patient's whole file: no page break before it; the chart fits the page width */
+@media print {
+  .pfile-print .arch-patient { break-before: auto; }
+  .pfile-print__chart { margin-block-end: 3mm; }
+  .pfile-print__chart svg { inline-size: 100%; block-size: auto; max-block-size: 120mm; }
+  .pfile-print .print-table { break-inside: auto; }
+  .pfile-print .print-table tr { break-inside: avoid; }
+}

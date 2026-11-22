@@ -12,7 +12,7 @@ import { onEvent } from '../../core/bus.js';
 import { openMenu } from '../../components/menu.js';
 import { confirmDialog } from '../../components/modal.js';
 import { emptyState } from '../../components/states.js';
-import { toastSuccess } from '../../components/toast.js';
+import { toast, toastSuccess, toastError } from '../../components/toast.js';
 import { getPatient, deletePatient, canChangePatient } from '../../services/patients.js';
 import { medicalBanner } from './medical.js';
 import { nextAppointment, listForPatient } from '../../services/appointments.js';
@@ -94,7 +94,7 @@ export default {
               ${patient.phone ? html`<a class="btn btn--sm" href="tel:${patient.phone}" data-secondary>${ico('phone', { size: 18 })} اتصال</a>` : ''}
               ${wa ? html`<a class="btn btn--whatsapp btn--sm" href="https://wa.me/${wa}" target="_blank" rel="noopener" data-secondary>${ico('message-circle', { size: 18 })} واتساب</a>` : ''}
               ${can('patients', 'edit') && changeable ? html`<a class="btn btn--sm btn--soft" href="${href('/patients/:id/edit', { id: patient.id })}" data-secondary>${ico('pencil', { size: 18 })} تعديل</a>` : ''}
-              ${(can('patients', 'delete') && changeable) || patient.phone || (can('patients', 'edit') && changeable) ? html`<button type="button" class="btn btn--sm btn--icon ${can('patients', 'delete') && changeable ? '' : 'pfile-more--phone'}" data-more aria-label="المزيد" aria-haspopup="menu">${ico('ellipsis-vertical', { size: 18 })}</button>` : ''}
+              <button type="button" class="btn btn--sm btn--icon" data-more aria-label="المزيد" aria-haspopup="menu">${ico('ellipsis-vertical', { size: 18 })}</button>
             </div>
           </div>
         </section>`;
@@ -167,7 +167,15 @@ export default {
         ...(toWhatsAppNumber(patient.phone) ? [{ label: 'واتساب', icon: 'message-circle', onSelect: () => window.open(`https://wa.me/${toWhatsAppNumber(patient.phone)}`, '_blank', 'noopener') }] : []),
         ...(can('patients', 'edit') && changeable ? [{ label: 'تعديل البيانات', icon: 'pencil', onSelect: () => navigate(`/patients/${patient.id}/edit`) }] : []),
         ...(can('treatment', 'view') ? [{ label: 'التقويم والزراعة', icon: 'tooth', onSelect: async () => { const { openCases } = await import('./case-dialogs.js'); await openCases(patient); await showTab(); } }] : []),
-      ] : []), ...(can('patients', 'delete') && changeable ? [{
+      ] : []),
+      // papers: the whole file, and the account statement (for a period or all of it)
+      { label: 'طباعة ملف المريض (PDF)', icon: 'printer', onSelect: async () => {
+        toast(t('جارٍ تجهيز ملف المريض…'), { duration: 1500 });
+        const { printPatientFile } = await import('./print-file.js');
+        printPatientFile(patient).catch((err) => toastError(err.message));
+      } },
+      ...(can('billing') ? [{ label: 'طباعة كشف حساب', icon: 'receipt', onSelect: async () => { const { openStatementDialog } = await import('./print-file.js'); openStatementDialog(patient); } }] : []),
+      ...(can('patients', 'delete') && changeable ? ['sep', {
         label: 'حذف ملف المريض', icon: 'trash-2', danger: true,
         onSelect: async () => {
           const ok = await confirmDialog({

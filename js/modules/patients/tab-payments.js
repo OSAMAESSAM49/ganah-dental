@@ -57,6 +57,7 @@ export async function renderTab({ body, patient, signal }) {
             ${pts ? html`<label><input type="radio" name="accView" value="points" ${view === 'points' ? 'checked' : ''}><span>النقاط</span></label>` : ''}
           </div>
           <div class="grow"></div>
+          <button type="button" class="btn btn--sm btn--soft" data-statement>${ico('printer', { size: 18 })} كشف حساب</button>
           ${perm.create ? html`
             <button type="button" class="btn btn--sm" data-new-invoice>${ico('receipt', { size: 18 })} إصدار فاتورة</button>
             <button type="button" class="btn btn--accent btn--sm" data-pay>${ico('banknote', { size: 18 })} تسجيل دفعة</button>` : ''}
@@ -144,6 +145,7 @@ export async function renderTab({ body, patient, signal }) {
     if (t.name === 'accView') { view = t.value; draw(); }
   }, { signal });
   on(body, 'click', '[data-new-invoice]', () => openInvoiceDialog(p.id), { signal });
+  on(body, 'click', '[data-statement]', async () => { const { openStatementDialog } = await import('./print-file.js'); openStatementDialog(p); }, { signal });
   on(body, 'click', '[data-apply-credit]', async () => {
     const settled = await applyCreditToOpenInvoices(p.id);
     if (settled.length) toastSuccess(tr`تم خصم ${formatMoney(settled.reduce((n, x) => n + x.amount, 0))} من ${settled.map((x) => formatInvoiceNo(x.number)).join('، ')}`);

@@ -5,7 +5,7 @@
  * Read-only: nothing is changed; the export itself is written to the audit log.
  */
 import { repos } from '../data/index.js';
-import { isAdmin } from '../core/permissions.js';
+import { isAdmin, can } from '../core/permissions.js';
 import { toISODate } from '../core/format.js';
 import { MEDICAL_ITEMS } from '../core/medical.js';
 import { invoiceState, invoiceTotals } from './billing.js';
@@ -29,12 +29,13 @@ export function medicalText(patient) {
 /**
  * Collects the archive. Rows of every table carry fileNo + patientName so each sheet reads
  * on its own and can be filtered by patient.
- * @param {{ includeDeleted?: boolean }} [o] include patients moved to the trash
+ * @param {{ includeDeleted?: boolean, patientId?: string }} [o] include patients moved to the trash;
+ *   patientId: one patient's file (anyone who may view patients), instead of everyone (Admin)
  */
-export async function collectArchive({ includeDeleted = false } = {}) {
-  if (!isAdmin()) throw new ArchiveError('تصدير بيانات كل المرضى متاح لمدير النظام فقط');
+export async function collectArchive({ includeDeleted = false, patientId = null } = {}) {
+  if (patientId ? !can('patients') : !isAdmin()) throw new ArchiveError('تصدير بيانات كل المرضى متاح لمدير النظام فقط');
   const [patients, appts, plans, items, invoices, payments, rx, followUps, labs, users, media] = await Promise.all([
-    repos.patients.list({ includeDeleted }), repos.appointments.list({ includeDeleted: true }), repos.treatmentPlans.list(),
+    patientId ? repos.patients.get(patientId, { includeDeleted: true }).then((p) => (p ? [p] : [])) : repos.patients.list({ includeDeleted }), repos.appointments.list({ includeDeleted: true }), repos.treatmentPlans.list(),
     repos.treatmentItems.list(), repos.invoices.list(), repos.payments.list(), repos.prescriptions.list(),
     repos.followUps.list(), repos.labCases.list(), repos.users.list({ includeDeleted: true }), repos.media.list(),
   ]);
