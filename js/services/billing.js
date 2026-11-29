@@ -147,6 +147,24 @@ export async function patientAccount(patientId) {
   return { invoices: inv, payments: payments.sort((a, b) => b.at.localeCompare(a.at)), billed, paid, balance: billed - paid, credit, ledger };
 }
 
+/**
+ * The account panel on a today's-patient card: this visit's treatment (the appointment's
+ * items, anything in progress, anything not billed yet) and the patient's totals, where
+ * «المطلوب» counts treatment already started but not invoiced.
+ * @param {string} patientId @param {string[]} [itemIds] the appointment's treatment items
+ */
+export async function visitAccount(patientId, itemIds = []) {
+  const [items, acc] = await Promise.all([repos.treatmentItems.findBy('patientId', patientId), patientAccount(patientId)]);
+  const ids = new Set(itemIds);
+  const shown = items.filter((i) => i.status !== 'cancelled' && (ids.has(i.id) || i.status === 'in_progress' || isBillable(i)))
+    .sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')))
+    .map((i) => ({ ...i, total: itemMath(i).total, unbilled: isBillable(i) }));
+  const unbilled = items.filter(isBillable).reduce((n, i) => n + itemMath(i).total, 0);
+  const required = acc.billed + unbilled;
+  const owedOnInvoices = acc.invoices.filter((i) => i.status === 'open' || i.status === 'partial').reduce((n, i) => n + i.remaining, 0);
+  return { items: shown, required, paid: acc.paid, remaining: required - acc.paid, unbilled, owedOnInvoices };
+}
+
 /* ---------- Writes ---------- */
 
 /**
@@ -413,9 +431,13 @@ export async function dayBilling(day) {
     }
     if (!shown && own.length) await add(own[0]);
   }
+  // Treatment without an invoice: what started that day, and — for patients booked that day —
+  // anything started on an earlier visit and never billed (so it is collected when they come).
   const byPatient = new Map();
   for (const it of await repos.treatmentItems.list()) {
-    if (!isBillable(it) || !chargeAt(it) || toISODate(new Date(chargeAt(it))) !== day) continue;
+    if (!isBillable(it) || !chargeAt(it)) continue;
+    const startedThatDay = toISODate(new Date(chargeAt(it))) === day;
+    if (!startedThatDay && !(booked.has(it.patientId) && toISODate(new Date(chargeAt(it))) < day)) continue;
     const g = byPatient.get(it.patientId) ?? { patientId: it.patientId, items: [], value: 0 };
     g.items.push(it);
     g.value += itemMath(it).total;

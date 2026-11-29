@@ -18,6 +18,7 @@ import {
   invoiceState, formatInvoiceNo, formatReceiptNo, allInstallments, outstandingBalances, dailyClosing,
 } from '../../services/billing.js';
 import { whatsappLink } from '../../services/appointments.js';
+import { loadBalances, balanceOf } from '../../services/balances.js';
 import { openPaymentDialog, voidPaymentFlow, pickPatient, openInvoiceDialog } from './dialogs.js';
 import { printInvoice, printReceipt, printClosing, choosePrintSize } from './print.js';
 import { tr, inArabic } from '../../core/i18n.js';
@@ -117,10 +118,14 @@ export default {
       const rows = (await repos.payments.list({ index: 'date', range: { gte: st.from, lte: st.to } })).sort((a, b) => b.at.localeCompare(a.at));
       const live = rows.filter((p) => !p.voided);
       const byMethod = Object.keys(PAYMENT_METHODS).map((k) => [k, live.filter((p) => p.method === k).reduce((n, p) => n + p.amount, 0)]);
+      // What each patient who paid still owes now (open invoices + treatment not billed − credit).
+      await loadBalances();
+      const stillOwed = [...new Set(live.map((p) => p.patientId))].reduce((n, id) => n + Math.max(0, balanceOf(id) ?? 0), 0);
       render(body, html`
         ${rangeToolbar()}
         <div class="totals" style="margin-block-end: var(--sp-4)">
           <div class="totals__item totals__item--hero"><div class="totals__label">إجمالي المقبوضات</div><div class="totals__value">${formatMoney(live.reduce((n, p) => n + p.amount, 0))}</div></div>
+          <div class="totals__item"><div class="totals__label">الباقي على هؤلاء المرضى</div><div class="totals__value">${formatMoney(stillOwed)}</div></div>
           ${byMethod.map(([k, v]) => html`<div class="totals__item"><div class="totals__label">${PAYMENT_METHODS[k].label}</div><div class="totals__value">${formatMoney(v)}</div></div>`)}
         </div>
         <div id="tbl"></div>`);
@@ -134,6 +139,10 @@ export default {
           { key: 'method', label: 'الطريقة', render: (p) => PAYMENT_METHODS[p.method]?.label },
           { key: 'user', label: 'المستلم', render: (p) => p.userName ?? '—' },
           { key: 'amount', label: 'المبلغ', num: true, render: (p) => html`<strong>${p.voided ? html`<s>${formatMoney(p.amount)}</s>` : formatMoney(p.amount)}</strong>` },
+          { key: 'owed', label: 'الباقي على المريض', num: true, render: (p) => {
+            const v = balanceOf(p.patientId) ?? 0;
+            return v > 0 ? html`<strong class="text-danger">${formatMoney(v)}</strong>` : v < 0 ? html`<span class="muted">${tr`رصيد مقدم ${formatMoney(-v)}`}</span>` : html`<span class="badge badge--success">خالص</span>`;
+          } },
           { key: 'a', label: '', render: (p) => html`<div class="table__actions">
             <button type="button" class="btn btn--icon btn--sm" data-print-pay="${p.id}" aria-label="طباعة الإيصال">${ico('printer', { size: 18 })}</button>
             ${can('billing', 'delete') && !p.voided && ownsOrAdmin(p) ? html`<button type="button" class="btn btn--ghost btn--icon btn--sm" data-void-pay="${p.id}" aria-label="إلغاء">${ico('circle-x', { size: 18 })}</button>` : ''}</div>` },

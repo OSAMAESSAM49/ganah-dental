@@ -7,7 +7,7 @@
  * for that user (core/dashboard-cards.js).
  */
 import { html, ico, render, on, toElement } from '../../core/dom.js';
-import { formatBytes, formatMoney, formatDate, digits, todayISO, toISODate, parseDateInput } from '../../core/format.js';
+import { formatBytes, formatMoney, formatDate, formatDateTime, digits, todayISO, toISODate, parseDateInput } from '../../core/format.js';
 import { getAdapter, repos } from '../../data/index.js';
 import { getSettings } from '../../data/settings.js';
 import { emptyState } from '../../components/states.js';
@@ -18,7 +18,7 @@ import { getPref, setPref } from '../../core/prefs.js';
 import { currentUser } from '../../core/session.js';
 import { cardVisible } from '../../core/dashboard-cards.js';
 import { backupStatus } from '../../services/backup.js';
-import { paymentsBetween, dayBilling, formatInvoiceNo } from '../../services/billing.js';
+import { paymentsBetween, dayBilling, visitAccount, formatInvoiceNo } from '../../services/billing.js';
 import { expensesTotal } from '../../services/expenses.js';
 import { collectAlerts } from '../../services/alerts.js';
 import { financialReport, presetRange, change } from '../../services/reports.js';
@@ -26,16 +26,17 @@ import { cloudEnabled } from '../../services/cloud-sync.js';
 import { usageItem, loadUsage, cachedUsage } from '../../components/cloud-usage.js';
 import { mountChart, wireCharts } from '../../components/chart.js';
 import { allPatients } from '../../services/patients.js';
-import { listDay, setAppointmentStatus, NEXT_STEPS, PREVIOUS } from '../../services/appointments.js';
+import { listDay, setAppointmentStatus, buildReminders, markReminded, NEXT_STEPS, PREVIOUS } from '../../services/appointments.js';
+import { toWhatsAppNumber } from '../../core/validate.js';
 import { openAppointmentForm } from '../appointments/appt-form.js';
 import { openAppointmentDetails } from '../appointments/appt-details.js';
-import { APPT_STATUS, APPT_ACTIONS, INVOICE_STATUS } from '../../core/labels.js';
+import { APPT_STATUS, APPT_ACTIONS, INVOICE_STATUS, TREATMENT_STATUS } from '../../core/labels.js';
 import { medicalAlerts } from '../../core/medical.js';
 import { formatClock, MONTHS, addDays, dayLabel } from '../../core/time.js';
 import { href, navigate } from '../../core/router.js';
 import { onEvent } from '../../core/bus.js';
 import { toastSuccess, toastError } from '../../components/toast.js';
-import { tr } from '../../core/i18n.js';
+import { tr, inArabicAsync } from '../../core/i18n.js';
 import { ownPatientsOnly } from '../../data/scope.js';
 
 const QUICK = { arrived: APPT_ACTIONS.arrived, in_chair: APPT_ACTIONS.in_chair, done: APPT_ACTIONS.done };
@@ -141,6 +142,7 @@ export default {
     const show = (key) => cardVisible(key, me) && (!MONEY.has(key) || day === today || history);
     const weekAgo = addDays(day, -7);
     let filter = 'all';
+    const openAcc = new Set(); // cards whose «الحساب» panel is open
 
     /* ---------- data ---------- */
     /**
@@ -189,14 +191,14 @@ export default {
             <h2 class="card__title" id="inv-title">فواتير ${word} ${b.due ? html`<span class="count-badge" aria-label="${digits(b.due)} بانتظار الدفع">${digits(b.due)}</span>` : ''}</h2>
             <p class="card__subtitle">${b.due ? html`مطلوب تحصيل <strong>${formatMoney(outstanding)}</strong>` : b.invoices.length ? 'كل فواتير اليوم مدفوعة' : 'لا توجد فواتير'}</p>
           </div>
-          ${can('billing') ? html`<a class="round-btn" href="#/billing" aria-label="الحسابات والفواتير">${ico('arrow-up-left', { size: 18 })}</a>` : ''}
+          ${can('billing') ? html`<a class="round-btn" href="${href('/billing', {}, { tab: 'payments', from: day, to: day })}" aria-label="مدفوعات اليوم">${ico('arrow-up-left', { size: 18 })}</a>` : ''}
         </div>
         <div class="card__body">${b.uninvoiced.length || b.invoices.length ? html`<ul class="inv-list">
           ${b.uninvoiced.map((g) => html`<li class="inv-row inv-row--new">
             <span class="inv-row__main"><a href="${href('/patients/:id', { id: g.patientId }, { tab: 'payments' })}" class="bold">${g.patientName}</a>
-              <span class="muted text-sm">${ico('stethoscope', { size: 14 })} حساب جديد بدون فاتورة: ${g.items.map((i) => i.procedureName).join('، ')}</span></span>
+              <span class="muted text-sm">${ico('stethoscope', { size: 14 })} علاج بدأ ولم يُدفع: ${g.items.map((i) => i.procedureName).join('، ')}</span></span>
             <span class="inv-row__end"><strong>${formatMoney(g.value)}</strong>
-              ${canCollect ? html`<button type="button" class="btn btn--accent btn--sm" data-new-inv="${g.patientId}">إصدار فاتورة</button>` : html`<span class="badge badge--danger">بانتظار الفاتورة</span>`}</span>
+              ${canCollect ? html`<button type="button" class="btn btn--accent btn--sm" data-new-inv="${g.patientId}">تحصيل</button>` : html`<span class="badge badge--danger">بانتظار الفاتورة</span>`}</span>
           </li>`)}
           ${b.invoices.map((i) => html`<li class="inv-row">
             <span class="inv-row__main"><a href="${href('/patients/:id', { id: i.invoice.patientId }, { tab: 'payments' })}" class="bold">${i.invoice.patientName}</a>
@@ -324,11 +326,42 @@ export default {
           ${p && medicalAlerts(p).critical.length ? html`<span class="badge badge--danger" title="${medicalAlerts(p).critical.join('، ')}">${ico('triangle-alert', { size: 14 })} تنبيه</span>` : ''}
           <span class="badge badge--dot badge--${st.tone}">${st.label}</span>
           <span class="today-item__actions">
+            ${can('appointments', 'edit') && a.status === 'booked' && toWhatsAppNumber(p?.phone) ? html`<button type="button" class="btn btn--whatsapp btn--sm" data-remind="${a.id}"
+              title="${a.reminderSentAt ? tr`أُرسل التذكير ${formatDateTime(a.reminderSentAt)}` : 'تذكير بالموعد على واتساب'}">${ico(a.reminderSentAt ? 'circle-check' : 'message-circle', { size: 16 })} تذكير</button>` : ''}
             ${can('appointments', 'edit') ? NEXT_STEPS[a.status].filter((x) => QUICK[x]).map((x) => html`<button type="button" class="btn btn--sm ${x === 'done' ? 'btn--accent' : 'btn--soft'}" data-quick="${x}" data-id="${a.id}">${QUICK[x]}</button>`) : ''}
+            ${can('billing') ? html`<button type="button" class="btn btn--ghost btn--sm" data-acc="${a.id}" aria-expanded="${String(openAcc.has(a.id))}">${ico('wallet', { size: 16 })} الحساب</button>` : ''}
             <button type="button" class="btn btn--ghost btn--icon btn--sm" data-appt="${a.id}" aria-label="تفاصيل">${ico('eye', { size: 18 })}</button>
           </span>
+          ${can('billing') ? html`<div class="today-acc" data-acc-panel="${a.id}" ${openAcc.has(a.id) ? '' : 'hidden'}></div>` : ''}
         </li>`;
       })}</ul>` : emptyState({ icon: 'calendar-days', title: filter === 'all' ? tr`لا توجد مواعيد ${word}` : 'لا أحد في هذه الحالة الآن', hint: filter === 'all' ? 'احجز موعدًا من زر «موعد جديد» أو من صفحة المواعيد.' : '' }));
+      for (const id of openAcc) fillAccount(id).catch((err) => toastError(err.message));
+    };
+
+    /** «الحساب» under a card: the visit's treatment, required / paid / remaining, and collecting. */
+    const fillAccount = async (id) => {
+      const a = data.appts.find((x) => x.id === id);
+      const panel = el.querySelector(`[data-acc-panel="${id}"]`);
+      if (!a || !panel) return;
+      const v = await visitAccount(a.patientId, a.treatmentItemIds ?? []);
+      if (signal.aborted || !panel.isConnected) return;
+      const canCollect = can('billing', 'create');
+      render(panel, html`
+        ${v.items.length ? html`<ul class="today-acc__items">${v.items.map((i) => html`<li>
+          <span class="grow">${i.procedureName}${i.teeth?.length ? html` <span class="muted text-sm">(<bdi>${i.teeth.join('، ')}</bdi>)</span>` : ''}</span>
+          <span class="badge badge--dot badge--${TREATMENT_STATUS[i.status]?.tone ?? ''}">${TREATMENT_STATUS[i.status]?.label ?? i.status}</span>
+          ${i.unbilled ? html`<span class="badge badge--warning">بدون فاتورة</span>` : ''}
+          <strong class="num">${formatMoney(i.total)}</strong></li>`)}</ul>` : html`<p class="muted text-sm">لا يوجد علاج جاري أو مسجّل لهذه الزيارة.</p>`}
+        <div class="today-acc__totals">
+          <span>المطلوب <strong>${formatMoney(v.required)}</strong></span>
+          <span>المدفوع <strong>${formatMoney(v.paid)}</strong></span>
+          <span class="${v.remaining > 0 ? 'today-acc__due' : ''}">${v.remaining < 0 ? 'رصيد مقدم' : 'الباقي'} <strong>${formatMoney(Math.abs(v.remaining))}</strong></span>
+        </div>
+        <div class="row">
+          ${canCollect ? html`<button type="button" class="btn btn--accent btn--sm" data-collect="" data-patient="${a.patientId}">${ico('banknote', { size: 16 })} تسجيل دفعة</button>` : ''}
+          ${canCollect && v.unbilled ? html`<button type="button" class="btn btn--soft btn--sm" data-new-inv="${a.patientId}">${ico('receipt', { size: 16 })} فاتورة بالعلاج</button>` : ''}
+          <a class="btn btn--ghost btn--sm" href="${href('/patients/:id', { id: a.patientId }, { tab: 'payments' })}">الحساب كامل</a>
+        </div>`);
     };
 
     let data = await load();
@@ -343,6 +376,25 @@ export default {
     on(el, 'click', '[data-hide-setup]', () => { setPref('hideSetupCard', true); data.setup = null; paint(data); }, { signal });
     on(el, 'click', '[data-filter]', (_, b) => { filter = b.dataset.filter; drawList(data); }, { signal });
     on(el, 'click', '[data-book]', () => openAppointmentForm(day >= today ? { date: day } : {}), { signal });
+    on(el, 'click', '[data-acc]', (_, b) => {
+      const id = b.dataset.acc;
+      const panel = /** @type {HTMLElement} */ (el.querySelector(`[data-acc-panel="${id}"]`));
+      if (openAcc.has(id)) openAcc.delete(id); else openAcc.add(id);
+      b.setAttribute('aria-expanded', String(openAcc.has(id)));
+      if (panel) panel.hidden = !openAcc.has(id);
+      if (openAcc.has(id)) fillAccount(id).catch((err) => toastError(err.message));
+    }, { signal });
+    // WhatsApp reminder from the card: the «تذكيرات الغد» message; the appointment is marked reminded.
+    on(el, 'click', '[data-remind]', async (_, b) => {
+      const a = data.appts.find((x) => x.id === b.dataset.remind);
+      if (!a) return;
+      try {
+        const [r] = await inArabicAsync(() => buildReminders([a]));
+        if (!r?.link) { toastError('لا يوجد موبايل صالح'); return; }
+        window.open(r.link, '_blank', 'noopener');
+        await markReminded(a.id);
+      } catch (err) { toastError(err.message); }
+    }, { signal });
     on(el, 'click', '[data-appt]', (_, b) => { const a = data.appts.find((x) => x.id === b.dataset.appt); if (a) openAppointmentDetails(a); }, { signal });
     // One tap moves the patient on; the row's buttons lock until saved (a double tap can't
     // skip a step) and the toast offers «تراجع».

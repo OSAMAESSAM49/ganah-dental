@@ -77,6 +77,13 @@
 .today-item__time { min-inline-size: 70px; font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
 .today-item__main { flex: 1; min-inline-size: 160px; display: flex; flex-direction: column; line-height: 1.35; }
 .today-item__actions { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
+.today-acc { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--radius-md); background: var(--c-surface); }
+.today-acc[hidden] { display: none; }
+.today-acc__items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.today-acc__items li { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.today-acc__totals { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); padding-block-start: var(--sp-2); border-block-start: 1px dashed var(--c-border); }
+.today-acc__totals strong { margin-inline-start: var(--sp-1); }
+.today-acc__due strong { color: var(--c-danger); }
 
 .chip__count:empty { display: none; }
 .appt-block--short { flex-direction: row; align-items: center; gap: var(--sp-2); padding-block: 2px; }

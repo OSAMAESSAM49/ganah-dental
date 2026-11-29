@@ -129,6 +129,26 @@ test('treatment is charged from the moment it starts', async () => {
       assert.equal(shown.invoices.find((i) => i.invoice.id === paidNew.id).status, 'paid');
       assert.equal(shown.invoices[0].invoice.id, owing.id, 'owing invoices come first');
       assert.ok(!shown.invoices.some((i) => i.invoice.number === 904), 'cancelled appointment brings nothing');
+
+      // Treatment started on an earlier visit and never billed: shown when the patient is booked that day.
+      const earlier = (patientId) => repos.treatmentItems.create({ patientId, procedureName: 'حشو عصب', unitPrice: 40000, qty: 1, status: 'in_progress', statusHistory: [{ status: 'in_progress', at: '2025-05-01T10:00:00.000Z' }] });
+      const e1 = await earlier(owes.id);
+      await earlier(notBooked.id);
+      const withEarlier = await billing.dayBilling(today);
+      assert.deepEqual(withEarlier.uninvoiced.map((g) => g.patientId), [owes.id], 'booked today → earlier unbilled work comes along; not booked → no');
+      assert.equal(withEarlier.uninvoiced[0].value, 40000);
+      assert.equal((await billing.dayBilling('2025-04-30')).uninvoiced.length, 0, 'not on a day before it started');
+
+      // The card's account panel: required = invoices + unbilled work; remaining after payments.
+      const acc = await billing.visitAccount(owes.id, []);
+      assert.deepEqual(acc.items.map((i) => i.id), [e1.id], 'in-progress / unbilled work is listed');
+      assert.equal(acc.required, 15000 + 40000);
+      assert.equal(acc.paid, 0);
+      assert.equal(acc.remaining, 55000);
+      assert.equal(acc.unbilled, 40000);
+      assert.equal(acc.owedOnInvoices, 15000);
+      const paidAcc = await billing.visitAccount(paidUp.id, []);
+      assert.equal(paidAcc.remaining, 0, 'paid up');
     } finally {
       adapter.close();
       await deleteDatabase(name);

@@ -97,6 +97,7 @@ hr { border: 0; border-block-start: 1px solid var(--c-border); margin: var(--sp-
 .row--between { justify-content: space-between; }
 .grow { flex: 1 1 auto; min-inline-size: 0; }
 .muted { color: var(--c-text-muted); }
+.text-danger { color: var(--c-danger); }
 .subtle { color: var(--c-text-subtle); }
 .text-sm { font-size: var(--fs-sm); }
 .text-lg { font-size: var(--fs-lg); }
