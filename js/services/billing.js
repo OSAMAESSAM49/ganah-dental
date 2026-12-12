@@ -443,14 +443,18 @@ export async function dayBilling(day) {
     g.value += itemMath(it).total;
     byPatient.set(it.patientId, g);
   }
+  // What is really left to collect: money the patient paid in advance (not yet on an
+  // invoice) comes off the treatment's value.
   const uninvoiced = [];
   for (const g of byPatient.values()) {
     const p = await repos.patients.get(g.patientId, { includeDeleted: true });
-    if (p && !p.deletedAt) uninvoiced.push({ ...g, patientName: p.name });
+    if (!p || p.deletedAt) continue;
+    const advance = Math.min(g.value, (await patientAccount(g.patientId)).credit);
+    uninvoiced.push({ ...g, advance, owed: g.value - advance, patientName: p.name });
   }
   // Still owing first, then the newest.
   invoices.sort((a, b) => (b.remaining > 0) - (a.remaining > 0) || b.invoice.number - a.invoice.number);
-  return { invoices, uninvoiced, due: uninvoiced.length + invoices.filter((i) => i.remaining > 0).length };
+  return { invoices, uninvoiced, due: uninvoiced.filter((g) => g.owed > 0).length + invoices.filter((i) => i.remaining > 0).length };
 }
 
 /** True when the patient has at least one invoice that is not void. */

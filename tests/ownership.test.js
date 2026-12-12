@@ -138,6 +138,19 @@ test('treatment is charged from the moment it starts', async () => {
       assert.deepEqual(withEarlier.uninvoiced.map((g) => g.patientId), [owes.id], 'booked today → earlier unbilled work comes along; not booked → no');
       assert.equal(withEarlier.uninvoiced[0].value, 40000);
       assert.equal((await billing.dayBilling('2025-04-30')).uninvoiced.length, 0, 'not on a day before it started');
+      assert.equal(withEarlier.uninvoiced[0].owed, 40000, 'nothing paid in advance → the whole value');
+
+      // Money paid in advance comes off what is shown as left to collect.
+      const adv = await repos.payments.create({ patientId: owes.id, amount: 10000, method: 'cash', date: today, at: `${today}T09:00:00.000Z` });
+      const afterAdvance = (await billing.dayBilling(today)).uninvoiced[0];
+      assert.equal(afterAdvance.value, 40000);
+      assert.equal(afterAdvance.advance, 10000);
+      assert.equal(afterAdvance.owed, 30000, 'left to collect = value − advance');
+      await repos.payments.update(adv.id, { amount: 50000 });
+      const prepaid = await billing.dayBilling(today);
+      assert.equal(prepaid.uninvoiced[0].owed, 0, 'paid in full in advance → nothing to collect');
+      assert.ok(!prepaid.due || prepaid.due === prepaid.invoices.filter((i) => i.remaining > 0).length, 'a prepaid row is not counted as due');
+      await repos.payments.update(adv.id, { voided: true });
 
       // The card's account panel: required = invoices + unbilled work; remaining after payments.
       const acc = await billing.visitAccount(owes.id, []);

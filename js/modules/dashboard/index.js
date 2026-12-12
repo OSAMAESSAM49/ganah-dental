@@ -183,7 +183,7 @@ export default {
 
     /* ---------- cards ---------- */
     const invoicesCard = (b) => {
-      const outstanding = b.invoices.reduce((n, i) => n + i.remaining, 0) + b.uninvoiced.reduce((n, g) => n + g.value, 0);
+      const outstanding = b.invoices.reduce((n, i) => n + i.remaining, 0) + b.uninvoiced.reduce((n, g) => n + g.owed, 0);
       const canCollect = can('billing', 'create');
       return html`<section class="card span-4" aria-labelledby="inv-title" data-dash="invoices">
         <div class="card__header">
@@ -194,11 +194,12 @@ export default {
           ${can('billing') ? html`<a class="round-btn" href="${href('/billing', {}, { tab: 'payments', from: day, to: day })}" aria-label="مدفوعات اليوم">${ico('arrow-up-left', { size: 18 })}</a>` : ''}
         </div>
         <div class="card__body">${b.uninvoiced.length || b.invoices.length ? html`<ul class="inv-list">
-          ${b.uninvoiced.map((g) => html`<li class="inv-row inv-row--new">
+          ${b.uninvoiced.map((g) => html`<li class="inv-row ${g.owed > 0 ? 'inv-row--new' : ''}">
             <span class="inv-row__main"><a href="${href('/patients/:id', { id: g.patientId }, { tab: 'payments' })}" class="bold">${g.patientName}</a>
-              <span class="muted text-sm">${ico('stethoscope', { size: 14 })} علاج بدأ ولم يُدفع: ${g.items.map((i) => i.procedureName).join('، ')}</span></span>
-            <span class="inv-row__end"><strong>${formatMoney(g.value)}</strong>
-              ${canCollect ? html`<button type="button" class="btn btn--accent btn--sm" data-new-inv="${g.patientId}">تحصيل</button>` : html`<span class="badge badge--danger">بانتظار الفاتورة</span>`}</span>
+              <span class="muted text-sm">${ico('stethoscope', { size: 14 })} ${g.owed > 0 ? 'علاج بدأ ولم يُدفع' : 'علاج بدون فاتورة'}: ${g.items.map((i) => i.procedureName).join('، ')}</span>
+              ${g.advance ? html`<span class="muted text-sm">${tr`قيمة العلاج ${formatMoney(g.value)} · مدفوع مقدمًا ${formatMoney(g.advance)}`}</span>` : ''}</span>
+            <span class="inv-row__end">${g.owed > 0 ? html`<strong title="المطلوب تحصيله">${formatMoney(g.owed)}</strong>` : html`<span class="badge badge--success">مدفوع مقدمًا</span>`}
+              ${canCollect ? html`<button type="button" class="btn ${g.owed > 0 ? 'btn--accent' : 'btn--soft'} btn--sm" data-new-inv="${g.patientId}">${g.owed > 0 ? 'تحصيل' : 'إصدار الفاتورة'}</button>` : g.owed > 0 ? html`<span class="badge badge--danger">بانتظار الفاتورة</span>` : ''}</span>
           </li>`)}
           ${b.invoices.map((i) => html`<li class="inv-row">
             <span class="inv-row__main"><a href="${href('/patients/:id', { id: i.invoice.patientId }, { tab: 'payments' })}" class="bold">${i.invoice.patientName}</a>
