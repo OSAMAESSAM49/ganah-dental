@@ -15,13 +15,15 @@ import { mountTable } from '../../components/table.js';
 import { dateField, enhanceDateFields } from '../../components/date-field.js';
 import { emptyState } from '../../components/states.js';
 import {
-  invoiceState, formatInvoiceNo, formatReceiptNo, allInstallments, outstandingBalances, dailyClosing,
+  invoiceState, formatInvoiceNo, formatReceiptNo, allInstallments, outstandingBalances, dailyClosing, payersSummary,
 } from '../../services/billing.js';
+import { exportExcel, printReport } from '../../components/export.js';
+import { toastSuccess, toastError } from '../../components/toast.js';
 import { whatsappLink } from '../../services/appointments.js';
 import { loadBalances, balanceOf } from '../../services/balances.js';
 import { openPaymentDialog, voidPaymentFlow, pickPatient, openInvoiceDialog } from './dialogs.js';
 import { printInvoice, printReceipt, printClosing, choosePrintSize } from './print.js';
-import { tr, inArabic } from '../../core/i18n.js';
+import { tr, inArabic, inArabicAsync } from '../../core/i18n.js';
 
 const TABS = [
   ['invoices', 'الفواتير', 'receipt'],
@@ -45,6 +47,7 @@ export default {
     const st = history
       ? { from: query.from ?? (tab === 'payments' ? today : monthStart()), to: query.to ?? today, status: query.status ?? '', q: '', day: query.day ?? today, inst: 'overdue' }
       : { from: today, to: today, status: query.status ?? '', q: '', day: today, inst: 'overdue' };
+    st.by = query.by === 'receipt' ? 'receipt' : 'patient'; // payments: one row per patient, or every receipt
 
     render(el, html`
       <header class="page-header">
@@ -114,6 +117,36 @@ export default {
     };
 
     /* ---------- Payments ---------- */
+    const owedCell = (v) => (v > 0 ? html`<strong class="text-danger">${formatMoney(v)}</strong>` : v < 0 ? html`<span class="muted">${tr`رصيد مقدم ${formatMoney(-v)}`}</span>` : html`<span class="badge badge--success">خالص</span>`);
+    const owedText = (v) => (v > 0 ? 'عليه باقي' : v < 0 ? tr`رصيد مقدم ${formatMoney(-v)}` : 'خالص');
+    let paymentsExport = null;
+    const periodText = () => (st.from === st.to ? tr`يوم ${formatDate(st.from)}` : tr`من ${formatDate(st.from)} إلى ${formatDate(st.to)}`);
+    /** The list as shown (per patient or every receipt), for Excel and PDF. Always Arabic. */
+    const paymentsSections = () => {
+      const x = paymentsExport;
+      const methods = (r) => r.methods?.map((m) => PAYMENT_METHODS[m]?.label ?? m).join('، ');
+      const byPatient = {
+        name: 'حسب المريض', heading: 'المدفوعات حسب المريض', rows: x.payers,
+        columns: [
+          { header: 'المريض', key: 'patientName', width: 28 }, { header: 'عدد الإيصالات', key: 'count', type: 'number', width: 12 },
+          { header: 'طريقة الدفع', key: 'methods', value: methods }, { header: 'المدفوع', key: 'paid', type: 'money' },
+          { header: 'الباقي عليه', key: 'owed', type: 'money', value: (r) => (r.patientId ? Math.max(0, r.owed) : r.owed) },
+          { header: 'الحالة', key: 'state', value: (r) => (r.patientId ? owedText(r.owed) : undefined) },
+        ],
+        totals: { patientName: 'الإجمالي', count: x.payers.reduce((n, r) => n + r.count, 0), paid: x.total, owed: x.stillOwed },
+      };
+      const receipts = {
+        name: 'الإيصالات', heading: 'كل الإيصالات', rows: x.rows.filter((p) => !p.voided),
+        columns: [
+          { header: 'الإيصال', key: 'receiptNo', value: (p) => (p.id ? formatReceiptNo(p.receiptNo) : undefined) }, { header: 'الوقت', key: 'at', width: 18, value: (p) => (p.id ? formatDateTime(p.at) : undefined) },
+          { header: 'المريض', key: 'patientName', width: 28 }, { header: 'الطريقة', key: 'method', value: (p) => PAYMENT_METHODS[p.method]?.label },
+          { header: 'المستلم', key: 'userName' }, { header: 'المبلغ', key: 'amount', type: 'money' },
+          { header: 'الباقي على المريض', key: 'owed', type: 'money', value: (p) => (p.id ? Math.max(0, balanceOf(p.patientId) ?? 0) : undefined) },
+        ],
+        totals: { patientName: 'الإجمالي', amount: x.total },
+      };
+      return st.by === 'patient' ? [byPatient, receipts] : [receipts, byPatient];
+    };
     const paymentsTab = async () => {
       const rows = (await repos.payments.list({ index: 'date', range: { gte: st.from, lte: st.to } })).sort((a, b) => b.at.localeCompare(a.at));
       const live = rows.filter((p) => !p.voided);
@@ -121,14 +154,38 @@ export default {
       // What each patient who paid still owes now (open invoices + treatment not billed − credit).
       await loadBalances();
       const stillOwed = [...new Set(live.map((p) => p.patientId))].reduce((n, id) => n + Math.max(0, balanceOf(id) ?? 0), 0);
+      const payers = payersSummary(rows, balanceOf);
+      paymentsExport = { rows, payers, total: live.reduce((n, p) => n + p.amount, 0), stillOwed };
       render(body, html`
-        ${rangeToolbar()}
+        ${rangeToolbar(html`
+          <div class="chips" role="group" aria-label="طريقة العرض">
+            <button type="button" class="chip" data-by="patient" aria-pressed="${String(st.by === 'patient')}">حسب المريض <span class="chip__count">${digits(payers.length)}</span></button>
+            <button type="button" class="chip" data-by="receipt" aria-pressed="${String(st.by === 'receipt')}">كل الإيصالات <span class="chip__count">${digits(rows.length)}</span></button>
+          </div>
+          <div class="row" style="margin-inline-start: auto">
+            <button type="button" class="btn btn--sm" data-pay-excel ${rows.length ? '' : 'disabled'}>${ico('file-spreadsheet', { size: 18 })} Excel</button>
+            <button type="button" class="btn btn--sm" data-pay-pdf ${rows.length ? '' : 'disabled'}>${ico('printer', { size: 18 })} PDF</button>
+          </div>`)}
         <div class="totals" style="margin-block-end: var(--sp-4)">
           <div class="totals__item totals__item--hero"><div class="totals__label">إجمالي المقبوضات</div><div class="totals__value">${formatMoney(live.reduce((n, p) => n + p.amount, 0))}</div></div>
           <div class="totals__item"><div class="totals__label">الباقي على هؤلاء المرضى</div><div class="totals__value">${formatMoney(stillOwed)}</div></div>
           ${byMethod.map(([k, v]) => html`<div class="totals__item"><div class="totals__label">${PAYMENT_METHODS[k].label}</div><div class="totals__value">${formatMoney(v)}</div></div>`)}
         </div>
         <div id="tbl"></div>`);
+      if (st.by === 'patient') {
+        mountTable(body.querySelector('#tbl'), {
+          signal, caption: 'المدفوعات حسب المريض', rows: payers,
+          empty: { icon: 'banknote', title: 'لا توجد مدفوعات في هذه الفترة' },
+          columns: [
+            { key: 'patient', label: 'المريض', render: (r) => patientLink(r.patientId, r.patientName) },
+            { key: 'count', label: 'الإيصالات', num: true, render: (r) => digits(r.count) },
+            { key: 'methods', label: 'الطريقة', render: (r) => html`${r.methods.map((m, i) => html`${i ? '، ' : ''}<span>${PAYMENT_METHODS[m]?.label ?? m}</span>`)}` },
+            { key: 'paid', label: 'دفع', num: true, render: (r) => html`<strong>${formatMoney(r.paid)}</strong>` },
+            { key: 'owed', label: 'الباقي عليه', num: true, render: (r) => owedCell(r.owed) },
+          ],
+        });
+        return;
+      }
       mountTable(body.querySelector('#tbl'), {
         signal, caption: 'المدفوعات', rows,
         empty: { icon: 'banknote', title: 'لا توجد مدفوعات في هذه الفترة' },
@@ -139,10 +196,7 @@ export default {
           { key: 'method', label: 'الطريقة', render: (p) => PAYMENT_METHODS[p.method]?.label },
           { key: 'user', label: 'المستلم', render: (p) => p.userName ?? '—' },
           { key: 'amount', label: 'المبلغ', num: true, render: (p) => html`<strong>${p.voided ? html`<s>${formatMoney(p.amount)}</s>` : formatMoney(p.amount)}</strong>` },
-          { key: 'owed', label: 'الباقي على المريض', num: true, render: (p) => {
-            const v = balanceOf(p.patientId) ?? 0;
-            return v > 0 ? html`<strong class="text-danger">${formatMoney(v)}</strong>` : v < 0 ? html`<span class="muted">${tr`رصيد مقدم ${formatMoney(-v)}`}</span>` : html`<span class="badge badge--success">خالص</span>`;
-          } },
+          { key: 'owed', label: 'الباقي على المريض', num: true, render: (p) => owedCell(balanceOf(p.patientId) ?? 0) },
           { key: 'a', label: '', render: (p) => html`<div class="table__actions">
             <button type="button" class="btn btn--icon btn--sm" data-print-pay="${p.id}" aria-label="طباعة الإيصال">${ico('printer', { size: 18 })}</button>
             ${can('billing', 'delete') && !p.voided && ownsOrAdmin(p) ? html`<button type="button" class="btn btn--ghost btn--icon btn--sm" data-void-pay="${p.id}" aria-label="إلغاء">${ico('circle-x', { size: 18 })}</button>` : ''}</div>` },
@@ -261,6 +315,23 @@ export default {
     }, { signal });
     on(body, 'click', '[data-status]', (_, b) => { st.status = b.dataset.status; draw(); }, { signal });
     on(body, 'click', '[data-inst]', (_, b) => { st.inst = b.dataset.inst; draw(); }, { signal });
+    on(body, 'click', '[data-by]', (_, b) => { st.by = b.dataset.by; draw(); }, { signal });
+    on(body, 'click', '[data-pay-excel]', async (_, b) => {
+      if (!paymentsExport) return;
+      b.disabled = true;
+      try {
+        await inArabicAsync(() => exportExcel({ fileName: `ganah-payments-${st.from}_${st.to}`, title: 'المدفوعات', subtitle: periodText(), sheets: paymentsSections() }));
+        toastSuccess('تم تنزيل ملف Excel');
+      } catch (err) { toastError(err.message); } finally { b.disabled = false; }
+    }, { signal });
+    on(body, 'click', '[data-pay-pdf]', () => {
+      if (!paymentsExport) return;
+      inArabic(() => printReport({
+        title: 'المدفوعات', subtitle: periodText(),
+        summary: [['إجمالي المقبوضات', formatMoney(paymentsExport.total)], ['عدد المرضى', digits(paymentsExport.payers.length)], ['الباقي على هؤلاء المرضى', formatMoney(paymentsExport.stillOwed)]],
+        sections: paymentsSections().slice(0, 1),
+      }));
+    }, { signal });
     on(el, 'click', '[data-pay]', () => openPaymentDialog(), { signal });
     on(el, 'click', '[data-new-invoice]', async () => {
       const id = await pickPatient({ title: 'فاتورة جديدة — اختر المريض' });

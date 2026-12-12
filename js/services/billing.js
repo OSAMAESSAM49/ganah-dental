@@ -125,6 +125,24 @@ export async function uninvoicedItems(patientId) {
     .sort((a, b) => chargeAt(a).localeCompare(chargeAt(b)));
 }
 
+/**
+ * One row per patient who paid in a period: how many receipts, the methods, the total paid
+ * and what they still owe now. Voided receipts are left out. Pure; exported for tests.
+ * @param {object[]} payments @param {(patientId: string) => number|undefined} owedOf piasters (< 0 = credit)
+ */
+export function payersSummary(payments, owedOf) {
+  const by = new Map();
+  for (const p of payments) {
+    if (p.voided) continue;
+    const r = by.get(p.patientId) ?? { patientId: p.patientId, patientName: p.patientName, count: 0, paid: 0, methods: new Set(), lastAt: '' };
+    r.count++; r.paid += p.amount; r.methods.add(p.method);
+    if ((p.at ?? '') > r.lastAt) r.lastAt = p.at ?? '';
+    by.set(p.patientId, r);
+  }
+  return [...by.values()].map((r) => ({ ...r, methods: [...r.methods], owed: owedOf(r.patientId) ?? 0 }))
+    .sort((a, b) => b.paid - a.paid || a.patientName.localeCompare(b.patientName));
+}
+
 /** Everything about one patient's money: invoices with state, payments, totals, ledger. */
 export async function patientAccount(patientId) {
   const [invoices, payments] = await Promise.all([repos.invoices.findBy('patientId', patientId), repos.payments.findBy('patientId', patientId)]);

@@ -71,12 +71,13 @@ const alertItem = ({ icon, tone, title, sub, link }) => html`
   <a class="dash-alert" href="${link}"><span class="dash-alert__icon dash-alert__icon--${tone}">${ico(icon, { size: 20 })}</span>
     <span class="dash-alert__text"><strong>${title}</strong><span class="muted text-sm">${sub}</span></span></a>`;
 
-const kpi = ({ key, icon, tone = '', label, value, meta }) => html`
+const kpi = ({ key, icon, tone = '', label, value, meta, link = '', linkLabel = '' }) => html`
   <article class="card span-3" data-dash="${key}" data-kpi>
     <div class="kpi">
       <div class="kpi__head">
         <span class="kpi__icon ${tone ? `kpi__icon--${tone}` : ''}">${ico(icon, { size: 22 })}</span>
         <span class="kpi__label">${label}</span>
+        ${link ? html`<a class="round-btn" href="${link}" aria-label="${linkLabel}" title="${linkLabel}">${ico('arrow-up-left', { size: 18 })}</a>` : ''}
       </div>
       <div class="kpi__value">${value}</div>
       <div class="kpi__foot">${meta}</div>
@@ -249,7 +250,7 @@ export default {
               <div class="kpi__foot">${d.appts.some((a) => a.status === 'arrived') ? html`<span class="delta delta--up">${digits(d.appts.filter((a) => a.status === 'arrived').length)} في الانتظار</span>` : ''}<span class="kpi__meta">${d.appts.filter((a) => a.status === 'done').length ? tr`انتهى ${digits(d.appts.filter((a) => a.status === 'done').length)}` : 'اضغط للتقويم'}</span></div>
             </div>
           </article>` : ''}
-          ${show('collections') ? kpi({ key: 'collections', icon: 'banknote', tone: 'lime', label: tr`مدفوعات ${word}`, value: money(d.collections), meta: html`${history ? deltaPill(d.collectionsPrev, d.collections) : ''}<span class="kpi__meta">${digits(d.paymentsCount)} عملية دفع · <a href="#/billing?tab=closing">إقفال اليومية</a></span>` }) : ''}
+          ${show('collections') ? kpi({ key: 'collections', icon: 'banknote', tone: 'lime', label: tr`مدفوعات ${word}`, value: money(d.collections), link: can('billing') ? href('/billing', {}, { tab: 'payments', from: day, to: day, by: 'patient' }) : '', linkLabel: 'المدفوعين والمتبقي عليهم', meta: html`${history ? deltaPill(d.collectionsPrev, d.collections) : ''}<span class="kpi__meta">${digits(d.paymentsCount)} عملية دفع · <a href="#/billing?tab=closing">إقفال اليومية</a></span>` }) : ''}
           ${show('net') ? kpi({ key: 'net', icon: 'trending-up', tone: 'success', label: tr`صافي ${word}`, value: money(d.net), meta: html`${history ? deltaPill(d.netPrev, d.net) : ''}<span class="kpi__meta">${ownPatientsOnly() ? '' : html`مصروفات ${formatMoney(d.expenses)}`}${can('reports') ? html` · <a href="#/reports">تقارير الشهر</a>` : ''}</span>` }) : ''}
           ${show('newPatients') ? kpi({ key: 'newPatients', icon: 'user-round', tone: 'info', label: tr`مرضى جدد ${word}`, value: digits(d.newPatients), meta: html`${deltaPill(d.newPrev, d.newPatients)}<span class="kpi__meta"><a href="#/patients">عرض المرضى</a></span>` }) : ''}
 

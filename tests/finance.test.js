@@ -44,3 +44,24 @@ describe('money figures: today only or any period', () => {
     }
   });
 });
+
+describe('payments by patient', () => {
+  test('one row per patient: receipts, methods, total paid and what is still owed', async () => {
+    const { payersSummary } = await import('../js/services/billing.js');
+    const pays = [
+      { patientId: 'a', patientName: 'أ', amount: 30000, method: 'cash', at: '2026-12-12T09:00:00Z' },
+      { patientId: 'b', patientName: 'ب', amount: 50000, method: 'card', at: '2026-12-12T10:00:00Z' },
+      { patientId: 'a', patientName: 'أ', amount: 40000, method: 'instapay', at: '2026-12-12T11:00:00Z' },
+      { patientId: 'a', patientName: 'أ', amount: 99999, method: 'cash', at: '2026-12-12T12:00:00Z', voided: true },
+    ];
+    const owed = { a: 20000, b: -5000 };
+    const rows = payersSummary(pays, (id) => owed[id]);
+    assert.deepEqual(rows.map((r) => r.patientId), ['a', 'b'], 'biggest payer first');
+    assert.equal(rows[0].paid, 70000, 'voided receipts are left out');
+    assert.equal(rows[0].count, 2);
+    assert.deepEqual(rows[0].methods, ['cash', 'instapay']);
+    assert.equal(rows[0].owed, 20000);
+    assert.equal(rows[1].owed, -5000, 'credit stays negative');
+    assert.equal(payersSummary([{ patientId: 'c', patientName: 'ج', amount: 100, method: 'cash' }], () => undefined)[0].owed, 0);
+  });
+});
