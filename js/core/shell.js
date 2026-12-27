@@ -88,13 +88,13 @@ function drawNav() {
 
 /* ---------- Cloud sync status (only on devices linked to the cloud) ---------- */
 
-const SYNC_UI = {
+export const SYNC_UI = {
   syncing: ['refresh-cw', 'جارٍ المزامنة…'], ok: ['cloud', 'متزامن'], offline: ['cloud-off', 'بدون إنترنت — ستتم المزامنة عند عودته'],
   error: ['triangle-alert', 'تعذّرت المزامنة'], auth: ['lock', 'يلزم تسجيل الدخول بحساب العيادة'],
 };
 
 /** "منذ 5 دقائق" style age of the last successful sync. */
-function ago(iso) {
+export function ago(iso) {
   if (!iso) return 'لم تتم بعد';
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
   if (min < 1) return 'الآن';

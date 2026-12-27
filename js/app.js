@@ -29,6 +29,7 @@ import { toast, toastError } from './components/toast.js';
 import { applyLanguage, loadLanguage, lang, isEnglish, rememberLanguage } from './core/i18n.js';
 import { closeAllModals, dismissTopModal, hasDirtyModal } from './components/modal.js';
 import { closeMenu } from './components/menu.js';
+import { startEveningCheck } from './components/evening-check.js';
 import { installPatientScope } from './data/scope.js';
 import { loyaltyOn, expireDue } from './services/loyalty.js';
 
@@ -192,6 +193,7 @@ async function boot() {
   // Loyalty points past their date are written off the same way.
   if (setupDone && loyaltyOn()) expireDue().catch((err) => console.warn('[boot] loyalty expiry', err));
 
+  startEveningCheck();
   registerServiceWorker();
   hideSplash();
 

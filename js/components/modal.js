@@ -22,6 +22,9 @@ export function closeAllModals() {
 }
 
 /** True while a modal holds input the user has not saved. */
+/** True while any modal is open. */
+export const hasOpenModal = () => stack.length > 0;
+
 export const hasDirtyModal = () => stack.some((m) => m.isDirty());
 
 /**

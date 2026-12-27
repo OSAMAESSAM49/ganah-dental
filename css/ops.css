@@ -11,3 +11,15 @@
 .lab-step { padding: 2px 8px; border-radius: var(--radius-pill); background: var(--c-surface-sunken); color: var(--c-text-subtle); }
 .lab-step[data-done] { background: var(--c-success-soft); color: var(--c-success); font-weight: var(--fw-bold); }
 .lab-step[data-current] { background: var(--c-primary); color: #fff; font-weight: var(--fw-bold); }
+
+/* Evening reminder (8 PM): today's money and whether this device is fully synced. */
+.evening__card { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); padding: var(--sp-4); border-radius: 20px; background: var(--c-surface-sunken); }
+.evening__icon { display: grid; place-items: center; flex-shrink: 0; inline-size: 44px; block-size: 44px; border-radius: 50%; background: var(--c-primary-soft); color: var(--c-primary-text); }
+.evening__main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-inline-size: 180px; }
+.evening__total { font-size: var(--fs-xl); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
+.evening__methods { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-block-start: var(--sp-2); }
+.evening__card[data-tone="ok"] { background: var(--c-success-soft); }
+.evening__card[data-tone="ok"] .evening__icon { background: var(--c-surface); color: var(--c-success); }
+.evening__card[data-tone="bad"] { background: var(--c-danger-soft); }
+.evening__card[data-tone="bad"] .evening__icon { background: var(--c-surface); color: var(--c-danger); }
+.evening__card[data-tone="busy"] .evening__icon .icon { animation: spin 1.2s linear infinite; }
