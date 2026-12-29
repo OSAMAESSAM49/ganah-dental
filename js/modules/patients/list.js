@@ -76,7 +76,7 @@ const patientCard = (p) => {
         ${p.deletedAt
           ? html`<button type="button" class="btn btn--soft btn--sm" data-restore="${p.id}">${ico('refresh-cw', { size: 16 })} استعادة</button>`
           : html`<a class="btn btn--primary btn--sm" href="${href('/patients/:id', { id: p.id })}">${ico('user-round', { size: 16 })} فتح الملف</a>
-            ${can('treatment', 'create') ? html`<button type="button" class="btn btn--accent btn--sm" data-quick-add="${p.id}">${ico('tooth', { size: 16 })} إضافة إجراء</button>` : ''}`}
+            ${can('treatment', 'create') ? html`<button type="button" class="btn btn--accent btn--sm" data-quick-add="${p.id}">${ico('tooth', { size: 16 })} ${can('billing', 'create') ? 'إضافة إجراء وإصدار فاتورة' : 'إضافة إجراء'}</button>` : ''}`}
         ${p.phone ? html`<a class="btn btn--sm" href="tel:${p.phone}">${ico('phone', { size: 16 })} اتصال</a>` : ''}
         ${wa ? html`<a class="btn btn--whatsapp btn--sm" href="https://wa.me/${wa}" target="_blank" rel="noopener">${ico('message-circle', { size: 16 })} واتساب</a>` : ''}
       </div>

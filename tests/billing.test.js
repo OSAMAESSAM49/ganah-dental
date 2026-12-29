@@ -41,6 +41,42 @@ describe('billing math', () => {
 });
 
 describe('billing flow (temporary database)', () => {
+  test('procedure + unpaid invoice: one invoice, no payment; a later payment settles it', async () => {
+    const { initData, repos } = await import('../js/data/index.js');
+    const { deleteDatabase } = await import('../js/data/idb.js');
+    const billing = await import('../js/services/billing.js');
+    const name = `ganah-test-${crypto.randomUUID()}`;
+    const adapter = await initData({ name });
+    try {
+      const add = async (patientId, unitPrice, status = 'in_progress') => (await repos.treatmentItems.create({ patientId, planId: 'x', procedureName: 'حشو', teeth: [16], unitPrice, qty: 1, status, statusHistory: [{ status, at: new Date().toISOString() }], invoiceId: null })).id;
+      const a = await repos.patients.create({ name: 'أ', fileNo: 'G-1', searchText: '' });
+      const older = await add(a.id, 11100);
+      const ids = [await add(a.id, 80000), await add(a.id, 40000)];
+      const inv = await billing.issueUnpaidInvoice(a.id, ids);
+      assert.deepEqual([inv.total, inv.paid, inv.remaining, inv.status], [120000, 0, 120000, 'open']);
+      assert.equal(inv.lines.length, 2, 'both procedures on one invoice');
+      assert.equal((await repos.payments.findBy('patientId', a.id)).length, 0, 'no payment recorded');
+      assert.equal((await repos.treatmentItems.get(older)).invoiceId, null, 'other work is left alone');
+      assert.equal(await billing.issueUnpaidInvoice(a.id, ids), null, 'never invoiced twice');
+
+      // the assistant records the money with «تسجيل دفعة»: it goes on the invoice, not to credit
+      await billing.recordPayment({ patientId: a.id, amount: 120000, method: 'cash' });
+      const acc = await billing.patientAccount(a.id);
+      assert.deepEqual([acc.credit, acc.balance, acc.invoices[0].status], [0, 0, 'paid']);
+
+      // money paid in advance comes off the invoice
+      const b = await repos.patients.create({ name: 'ب', fileNo: 'G-2', searchText: '' });
+      await billing.recordPayment({ patientId: b.id, amount: 30000, method: 'cash' });
+      const inv2 = await billing.issueUnpaidInvoice(b.id, [await add(b.id, 100000)]);
+      assert.deepEqual([inv2.paid, inv2.remaining, inv2.status], [30000, 70000, 'partial']);
+
+      // free or only planned work: no invoice
+      assert.equal(await billing.issueUnpaidInvoice(b.id, [await add(b.id, 0), await add(b.id, 5000, 'planned')]), null);
+    } finally {
+      adapter.close();
+      await deleteDatabase(name);
+    }
+  });
   test('invoice → pay now + installments → payment → void → balances', async () => {
     const { initData, repos } = await import('../js/data/index.js');
     const { deleteDatabase } = await import('../js/data/idb.js');

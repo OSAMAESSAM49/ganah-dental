@@ -95,6 +95,11 @@
 .qt__chart .odo { inline-size: 100%; block-size: auto; min-inline-size: 560px; }
 .qt__chart .odo--art { min-inline-size: 760px; }
 @media (max-width: 767px) { .qt__chart .odo--art { min-inline-size: 900px; } }
+.qt__bill { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--radius-lg); background: var(--c-primary-soft); }
+.qt__bill-head { display: inline-flex; align-items: center; gap: 6px; font-weight: var(--fw-bold); color: var(--c-primary-text); }
+.qt__bill ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.qt__bill li, .qt__bill-total { display: flex; justify-content: space-between; gap: var(--sp-3); }
+.qt__bill-total { padding-block-start: var(--sp-2); border-block-start: 1px solid var(--c-border); }
 .qt__sel { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-block-size: 32px; }
 .qt__teeth { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--radius-pill); background: var(--c-primary-soft); color: var(--c-primary-text); font-weight: var(--fw-bold); }
 .qt__price { margin-inline-start: auto; }

@@ -3,6 +3,8 @@
  * the patient's dental chart and the procedure list in one window. Tap teeth (or a surface), pick the procedure, «إضافة» — the item joins
  * the active treatment plan, is linked to this visit, and (by default) starts right away so
  * its charge shows in the day's invoices. «إضافة وإجراء آخر» keeps the window open.
+ * Users who may issue invoices get one unpaid invoice for everything started in the window,
+ * issued when it closes; the payment is recorded later by whoever collects it.
  * Opened from a patient, the work is linked to their visit today if they have one.
  */
 import { html, ico, render } from '../../core/dom.js';
@@ -19,8 +21,9 @@ import { getChart } from '../../services/chart.js';
 import { ensureActivePlan, addItems, setItemStatus, listItems, listPlans, plannedByTooth, itemMath, chargedPerTooth } from '../../services/treatment.js';
 import { loadCatalog } from '../../services/procedures.js';
 import { getPatient } from '../../services/patients.js';
+import { issueUnpaidInvoice, formatInvoiceNo } from '../../services/billing.js';
 import { defaultDentition } from '../patients/tab-chart.js';
-import { tr } from '../../core/i18n.js';
+import { tr, t as tl } from '../../core/i18n.js';
 
 /** The patient's visit today (not cancelled / no-show), if any. */
 async function visitToday(patientId) {
@@ -44,6 +47,8 @@ export async function openQuickTreatment({ patientId, appt }) {
   const ui = { dentition: defaultDentition(patient), selected: new Set(), surfaces: new Set(), procedureId: '', start: true, price: 0, discountType: 'amount', discount: 0 };
   let planned = plannedByTooth(items, plans);
   let added = 0;
+  const canInvoice = can('billing', 'create');
+  const billed = []; // started here: they go on one invoice when the window closes
   let caseType = ''; // an ortho / implant procedure was added: offer its follow-up file after
 
   const proc = () => all.find((p) => p.id === ui.procedureId);
@@ -82,8 +87,18 @@ export async function openQuickTreatment({ patientId, appt }) {
     </div>`;
   };
 
+  /** What is already on this window's invoice (after «إضافة وإجراء آخر»). */
+  const pending = () => (billed.length ? html`<div class="qt__bill" role="status">
+      <span class="qt__bill-head">${ico('receipt', { size: 18 })} في فاتورة هذه الزيارة</span>
+      <ul>${billed.map((b) => html`<li><span>${b.name}${b.teeth.length ? html` <span class="ltr subtle">${b.teeth.length <= 6 ? b.teeth.join(',') : `×${digits(b.teeth.length)}`}</span>` : ''}</span><strong>${formatMoney(b.total)}</strong></li>`)}</ul>
+      <span class="qt__bill-total"><span>الإجمالي</span><strong>${formatMoney(billed.reduce((n, b) => n + b.total, 0))}</strong></span>
+      <span class="muted text-sm">${billed.some((b) => b.total > 0) ? 'تصدر الفاتورة بدون أي دفعة عند إغلاق النافذة.' : 'السعر صفر: لن تصدر فاتورة إلا إذا أضفت إجراءً بسعر.'}</span>
+    </div>` : '');
+  const addLabel = () => (canInvoice && ui.start ? 'إضافة وإصدار الفاتورة' : 'إضافة');
+
   const body = html`
     <div class="qt">
+      <div id="qt-bill"></div>
       <div class="row row--between">
         <div class="segmented" role="radiogroup" aria-label="نوع الأسنان">
           ${Object.entries(DENTITIONS).map(([k, d]) => html`<label><input type="radio" name="qt-dent" value="${k}" ${ui.dentition === k ? 'checked' : ''}><span>${d.label}</span></label>`)}
@@ -100,7 +115,9 @@ export async function openQuickTreatment({ patientId, appt }) {
         </select>
       </div>
       <div id="qt-money">${priceFields()}</div>
-      <label class="check"><input type="checkbox" id="qt-start" checked> ابدأ العلاج الآن <span class="muted text-sm">(يظهر حسابه فورًا في «فواتير اليوم»)</span></label>
+      <label class="check"><input type="checkbox" id="qt-start" checked> <span>${canInvoice
+        ? html`ابدأ العلاج وأصدر الفاتورة الآن <span class="muted text-sm">(غير مدفوعة، ويُسجَّل الدفع عليها بعد ذلك)</span>`
+        : html`ابدأ العلاج الآن <span class="muted text-sm">(يظهر حسابه فورًا في «فواتير اليوم»)</span>`}</span></label>
     </div>`;
 
   const add = async (d) => {
@@ -131,6 +148,7 @@ export async function openQuickTreatment({ patientId, appt }) {
       if (p.chartEffect === 'braces') caseType = 'ortho';
       if (p.chartEffect === 'implant') caseType = 'implant';
       const total = created.reduce((s, i) => s + itemMath(i).total, 0);
+      if (ui.start && canInvoice) billed.push({ ids: created.map((i) => i.id), name: p.name, teeth, total });
       // a whole arch or mouth: the count, not 28 numbers
       const where = !teeth.length ? '' : teeth.length <= 6 ? tr` على ${teeth.join('، ')}` : teeth.length <= 10 ? tr` على ${digits(teeth.length)} أسنان` : tr` على ${digits(teeth.length)} سنًا`;
       toastSuccess(tr`أُضيف «${p.name}»${where} — ${formatMoney(total)}${ui.start ? ' وبدأ العلاج' : ''}`);
@@ -139,12 +157,12 @@ export async function openQuickTreatment({ patientId, appt }) {
   };
 
   await openModal({
-    title: tr`إضافة إجراء — ${patient?.name ?? appt?.patientName ?? ''}`,
+    title: canInvoice ? tr`إضافة إجراء وإصدار فاتورة — ${patient?.name ?? appt?.patientName ?? ''}` : tr`إضافة إجراء — ${patient?.name ?? appt?.patientName ?? ''}`,
     icon: 'tooth',
     size: 'lg',
     body,
     actions: [
-      { label: 'إضافة', value: 'add', variant: 'primary' },
+      { label: addLabel(), value: 'add', variant: 'primary' },
       { label: 'إضافة وإجراء آخر', value: 'more' },
       { label: 'إغلاق', value: null },
     ],
@@ -192,18 +210,20 @@ export async function openQuickTreatment({ patientId, appt }) {
           render(d.querySelector('#qt-sel'), selection());
         }
         if (t.name === 'qt-dtype') { ui.discountType = t.value; ui.discount = 0; render(d.querySelector('#qt-money'), priceFields()); render(d.querySelector('#qt-sel'), selection()); }
-        if (t.id === 'qt-start') ui.start = t.checked;
+        if (t.id === 'qt-start') { ui.start = t.checked; d.querySelector('[data-action-index="0"]').textContent = tl(addLabel()); }
         if (t.name === 'qt-dent') { ui.dentition = t.value; redraw(); }
       });
     },
     async beforeClose(v, d) {
       if (v !== 'add' && v !== 'more') return true;
+      if (v === 'add' && !proc() && billed.length) return true; // nothing more to add: close and issue
       const ok = await add(d);
       if (!ok) return false;
       if (v === 'add') return true;
       // keep the window open for the next procedure
       ui.selected.clear(); ui.surfaces.clear(); ui.procedureId = ''; ui.price = 0; ui.discount = 0; ui.discountType = 'amount';
       render(d.querySelector('#qt-money'), '');
+      render(d.querySelector('#qt-bill'), pending());
       planned = plannedByTooth(await listItems(patientId), await listPlans(patientId));
       /** @type {HTMLSelectElement} */ (d.querySelector('#qt-proc')).value = '';
       render(d.querySelector('#qt-chart'), chart());
@@ -211,6 +231,16 @@ export async function openQuickTreatment({ patientId, appt }) {
       return false;
     },
   });
+  // However the window was closed: what was recorded here is invoiced, once.
+  if (billed.length) {
+    try {
+      const inv = await issueUnpaidInvoice(patientId, billed.flatMap((b) => b.ids));
+      if (inv) toastSuccess(inv.paid
+        ? tr`صدرت ${formatInvoiceNo(inv.number)} بمبلغ ${formatMoney(inv.total)} — خُصم منها الرصيد المقدم ${formatMoney(inv.paid)} والمتبقي ${formatMoney(inv.remaining)}`
+        : tr`صدرت ${formatInvoiceNo(inv.number)} بمبلغ ${formatMoney(inv.total)} — غير مدفوعة`);
+      else toast('لم تصدر فاتورة لأن السعر صفر.', { type: 'info' });
+    } catch (err) { toastError(tr`أُضيف الإجراء لكن لم تصدر الفاتورة: ${err.message}`); }
+  }
   if (caseType && can('treatment', 'edit')) offerCaseFile(patient, caseType);
   return added;
 }

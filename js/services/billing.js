@@ -257,6 +257,21 @@ export async function createInvoice(input) {
   return { invoice: await repos.invoices.get(invoice.id), payment };
 }
 
+/**
+ * One invoice for work just recorded («إضافة إجراء وإصدار فاتورة»), with no payment on it:
+ * whoever collects the money records it later against this invoice. Money the patient had
+ * already paid in advance is used, so nobody asks for it twice.
+ * @param {string} patientId @param {string[]} itemIds treatment items; free, planned or already invoiced ones are left out
+ * @returns {Promise<object|null>} the invoice with its state (total, paid, remaining), or null when there is nothing to bill
+ */
+export async function issueUnpaidInvoice(patientId, itemIds) {
+  const ids = new Set(itemIds);
+  const items = (await uninvoicedItems(patientId)).filter((i) => ids.has(i.id));
+  if (!items.some((i) => itemMath(i).total > 0)) return null;
+  const { invoice } = await createInvoice({ patientId, itemIds: items.map((i) => i.id), applyCredit: true });
+  return { ...invoice, ...invoiceState(invoice, []) };
+}
+
 /** Stores the derived status (open/partial/paid) so lists can filter by it. */
 export async function refreshInvoiceStatus(invoiceId) {
   const inv = await repos.invoices.get(invoiceId);

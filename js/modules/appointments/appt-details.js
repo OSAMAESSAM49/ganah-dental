@@ -96,7 +96,7 @@ export async function openAppointmentDetails(appt) {
           <div class="stack-sm">
             <div class="row row--between">
               <span class="field__label" style="margin:0">${ico('list-checks', { size: 18 })} العلاج في هذه الزيارة</span>
-              ${canAddWork() ? html`<button type="button" class="btn btn--primary btn--sm" data-quick-add>${ico('tooth', { size: 18 })} إضافة إجراء</button>` : ''}
+              ${canAddWork() ? html`<button type="button" class="btn btn--primary btn--sm" data-quick-add>${ico('tooth', { size: 18 })} ${can('billing', 'create') ? 'إضافة إجراء وإصدار فاتورة' : 'إضافة إجراء'}</button>` : ''}
             </div>
             ${items.length ? items.map((i) => html`<div class="row row--between" style="gap: var(--sp-2)">
               <span>${i.procedureName} ${i.teeth?.length ? html`<span class="ltr subtle">${i.teeth.join(',')}</span>` : ''} <span class="badge badge--${TREATMENT_STATUS[i.status].tone}">${TREATMENT_STATUS[i.status].label}</span></span>

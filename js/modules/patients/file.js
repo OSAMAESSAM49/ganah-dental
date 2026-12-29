@@ -87,7 +87,7 @@ export default {
               </div>
             </div>
             <div class="pfile-head__actions">
-              ${can('treatment', 'create') && !patient.deletedAt ? html`<button type="button" class="btn btn--primary btn--sm" data-quick-add>${ico('tooth', { size: 18 })} إضافة إجراء</button>` : ''}
+              ${can('treatment', 'create') && !patient.deletedAt ? html`<button type="button" class="btn btn--primary btn--sm" data-quick-add>${ico('tooth', { size: 18 })} ${can('billing', 'create') ? 'إضافة إجراء وإصدار فاتورة' : 'إضافة إجراء'}</button>` : ''}
               ${can('appointments', 'create') ? html`<button type="button" class="btn btn--primary btn--sm" data-book-appt>${ico('calendar-check', { size: 18 })} حجز موعد</button>` : ''}
               ${can('treatment', 'view') && !patient.deletedAt ? html`<button type="button" class="btn btn--sm btn--soft" data-cases data-secondary>${ico('tooth', { size: 18 })} التقويم والزراعة</button>` : ''}
               ${can('patients', 'edit') && !patient.deletedAt && canRecord() ? html`<button type="button" class="btn btn--sm btn--icon" data-voice-note aria-label="ملاحظة صوتية" title="ملاحظة صوتية">${ico('mic', { size: 18 })}</button>` : ''}
