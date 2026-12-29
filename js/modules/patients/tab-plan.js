@@ -198,7 +198,12 @@ export async function renderTab({ body, patient, query, signal }) {
     let opts = {};
     if (status === 'done') { const res = await confirmDone(item); if (!res) { draw(); return; } opts = res; }
     if (item.status === 'done' && !(await confirmDialog({ title: 'إرجاع البند من «تم»؟', message: 'سيُلغى أثره على خريطة الأسنان، وتعود المواد للمخزون، وتُحذف متابعاته التي لم تتم.', confirmLabel: 'إرجاع' }))) { draw(); return; }
-    const ok = await guard(() => setItemStatus(id, status, opts), status === 'done' ? 'أحسنت! تم تسجيل الانتهاء' : null);
+    // Starting planned work issues its unpaid invoice (not when a finished item is reopened).
+    const invoice = status === 'in_progress' && item.status === 'planned' && can('billing', 'create');
+    const ok = await guard(async () => {
+      await setItemStatus(id, status, opts);
+      if (invoice) await (await import('../billing/dialogs.js')).issueForStarted(item.patientId, [id]);
+    }, status === 'done' ? 'أحسنت! تم تسجيل الانتهاء' : null);
     if (ok && status === 'done') {
       await offerInstructions(item);
       (await import('../billing/dialogs.js')).offerInvoice(item.patientId);

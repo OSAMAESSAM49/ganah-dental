@@ -176,7 +176,9 @@ export async function openAppointmentDetails(appt) {
           if (start) {
             await setItemStatus(start.dataset.itemStart, 'in_progress');
             changed = true;
-            toastSuccess('بدأ العلاج — ظهر الحساب في «فواتير اليوم»');
+            // who may issue invoices: the unpaid invoice comes with the start
+            if (can('billing', 'create')) await (await import('../billing/dialogs.js')).issueForStarted(a.patientId, [start.dataset.itemStart]);
+            else toastSuccess('بدأ العلاج — ظهر الحساب في «فواتير اليوم»');
             await refresh();
             return;
           }

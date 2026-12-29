@@ -21,7 +21,6 @@ import { getChart } from '../../services/chart.js';
 import { ensureActivePlan, addItems, setItemStatus, listItems, listPlans, plannedByTooth, itemMath, chargedPerTooth } from '../../services/treatment.js';
 import { loadCatalog } from '../../services/procedures.js';
 import { getPatient } from '../../services/patients.js';
-import { issueUnpaidInvoice, formatInvoiceNo } from '../../services/billing.js';
 import { defaultDentition } from '../patients/tab-chart.js';
 import { tr, t as tl } from '../../core/i18n.js';
 
@@ -232,15 +231,7 @@ export async function openQuickTreatment({ patientId, appt }) {
     },
   });
   // However the window was closed: what was recorded here is invoiced, once.
-  if (billed.length) {
-    try {
-      const inv = await issueUnpaidInvoice(patientId, billed.flatMap((b) => b.ids));
-      if (inv) toastSuccess(inv.paid
-        ? tr`صدرت ${formatInvoiceNo(inv.number)} بمبلغ ${formatMoney(inv.total)} — خُصم منها الرصيد المقدم ${formatMoney(inv.paid)} والمتبقي ${formatMoney(inv.remaining)}`
-        : tr`صدرت ${formatInvoiceNo(inv.number)} بمبلغ ${formatMoney(inv.total)} — غير مدفوعة`);
-      else toast('لم تصدر فاتورة لأن السعر صفر.', { type: 'info' });
-    } catch (err) { toastError(tr`أُضيف الإجراء لكن لم تصدر الفاتورة: ${err.message}`); }
-  }
+  if (billed.length) await (await import('../billing/dialogs.js')).issueForStarted(patientId, billed.flatMap((b) => b.ids));
   if (caseType && can('treatment', 'edit')) offerCaseFile(patient, caseType);
   return added;
 }

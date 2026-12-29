@@ -15,7 +15,7 @@ import { can } from '../../core/permissions.js';
 import { searchPatients, getPatient } from '../../services/patients.js';
 import {
   uninvoicedItems, chargeAt, patientAccount, createInvoice, recordPayment, voidPayment, voidInvoice, setInstallments,
-  lineFromItem, invoiceTotals, splitInstallments, invoiceInstallments, formatInvoiceNo, redeemPoints,
+  issueUnpaidInvoice, lineFromItem, invoiceTotals, splitInstallments, invoiceInstallments, formatInvoiceNo, redeemPoints,
 } from '../../services/billing.js';
 import { patientAvatar } from '../patients/list.js';
 import { printInvoice, printReceipt } from './print.js';
@@ -86,6 +86,21 @@ export async function offerInvoice(patientId) {
   } else {
     toast('ظهر حساب العلاج في «فواتير اليوم» — أبلغ الاستقبال لإصدار الفاتورة.');
   }
+}
+
+/**
+ * Issues one unpaid invoice for treatment that has just started and says what happened.
+ * Only for users who may issue invoices (the caller checks).
+ * @param {string} patientId @param {string[]} itemIds
+ */
+export async function issueForStarted(patientId, itemIds) {
+  try {
+    const inv = await issueUnpaidInvoice(patientId, itemIds);
+    if (!inv) toast('لم تصدر فاتورة لأن السعر صفر.', { type: 'info' });
+    else toastSuccess(inv.paid
+      ? tr`صدرت ${formatInvoiceNo(inv.number)} بمبلغ ${formatMoney(inv.total)} — خُصم منها الرصيد المقدم ${formatMoney(inv.paid)} والمتبقي ${formatMoney(inv.remaining)}`
+      : tr`صدرت ${formatInvoiceNo(inv.number)} بمبلغ ${formatMoney(inv.total)} — غير مدفوعة`);
+  } catch (err) { toastError(tr`بدأ العلاج لكن لم تصدر الفاتورة: ${err.message}`); }
 }
 
 export async function openInvoiceDialog(patientId, { preselect = null } = {}) {
