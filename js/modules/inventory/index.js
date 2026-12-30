@@ -15,10 +15,11 @@ import { emptyState } from '../../components/states.js';
 import { toastSuccess } from '../../components/toast.js';
 import { printHTML } from '../../components/print.js';
 import { listItems, movementsBetween, inventoryAlerts, shoppingList, updateItem, deleteItem, unitLabel, batchesFor } from '../../services/inventory.js';
+import { mountVisitSupplies } from './visit-supplies.js';
 import { itemDialog, receiveDialog, adjustDialog, itemDetails, qtyText } from './dialogs.js';
 import { tr, inArabic } from '../../core/i18n.js';
 
-const TABS = [['items', 'الأصناف', 'package'], ['movements', 'الحركات', 'arrow-up-down'], ['alerts', 'التنبيهات', 'triangle-alert'], ['shopping', 'قائمة المشتريات', 'clipboard-list']];
+const TABS = [['items', 'الأصناف', 'package'], ['movements', 'الحركات', 'arrow-up-down'], ['visit', 'خامات الزيارة', 'calendar-check'], ['alerts', 'التنبيهات', 'triangle-alert'], ['shopping', 'قائمة المشتريات', 'clipboard-list']];
 const STATUS = { ok: ['متوفر', 'success'], low: ['قارب على النفاد', 'warning'], out: ['نفد', 'danger'], negative: ['رصيد سالب', 'danger'] };
 
 export default {
@@ -132,8 +133,10 @@ export default {
       shopping = list;
     };
 
+    const visitTab = () => mountVisitSupplies(body, { canEdit: perm.edit, signal });
+
     const draw = async () => {
-      await ({ items: itemsTab, movements: movementsTab, alerts: alertsTab, shopping: shoppingTab })[tab]();
+      await ({ items: itemsTab, movements: movementsTab, visit: visitTab, alerts: alertsTab, shopping: shoppingTab })[tab]();
       enhanceDateFields(body, signal);
       const a = await inventoryAlerts();
       const n = a.low.length + a.expired.length + a.expiring.length;
@@ -178,7 +181,7 @@ export default {
 
     // one consumption writes many records: refresh once they settle
     const off = onEvent('data:changed', ({ store }) => {
-      if (!['inventoryItems', 'stockMovements', 'stockBatches'].includes(store)) return;
+      if (tab === 'visit' || !['inventoryItems', 'stockMovements', 'stockBatches'].includes(store)) return; // the form keeps what is being typed
       clearTimeout(refreshTimer);
       refreshTimer = setTimeout(draw, 200);
     });

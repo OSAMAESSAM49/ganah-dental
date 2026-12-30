@@ -13,6 +13,7 @@ import { toWhatsAppNumber } from '../core/validate.js';
 import { getSettings } from '../data/settings.js';
 import { getSchedule, hoursFor, slotsFor } from './schedule.js';
 import { otherBookings } from '../data/scope.js';
+import { consumeForVisit, returnForVisit } from './inventory.js';
 
 export class AppointmentError extends Error {
   constructor(message) { super(message); this.name = 'AppointmentError'; }
@@ -165,11 +166,19 @@ export async function setAppointmentStatus(id, status, { reason } = {}) {
   if (status === 'in_chair') patch.startedAt = t;
   if (status === 'done') patch.finishedAt = t;
   if (status === 'cancelled') patch.cancelReason = String(reason ?? '').trim();
-  return repos.appointments.update(id, patch);
+  const updated = await repos.appointments.update(id, patch);
+  // a finished visit uses up its supplies (gloves, mask, cup…); reopening it returns them
+  if (status === 'done') await consumeForVisit(updated);
+  else if (a.status === 'done') await returnForVisit(updated);
+  return updated;
 }
 
 export const saveClinicalNotes = (id, clinicalNotes) => repos.appointments.update(id, { clinicalNotes: String(clinicalNotes ?? '').trim() });
-export const deleteAppointment = (id) => repos.appointments.remove(id);
+export async function deleteAppointment(id) {
+  const a = await repos.appointments.require(id);
+  await repos.appointments.remove(id);
+  if (a.status === 'done') await returnForVisit(a);
+}
 
 /* ---------- Reminders ---------- */
 

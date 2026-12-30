@@ -21,6 +21,50 @@ describe('inventory & expenses (pure)', () => {
 });
 
 describe('inventory flow (temporary database)', () => {
+  test('visit supplies: once per finished visit, returned on undo and on delete', async () => {
+    const { initData, repos } = await import('../js/data/index.js');
+    const { deleteDatabase } = await import('../js/data/idb.js');
+    const inv = await import('../js/services/inventory.js');
+    const { setAppointmentStatus, deleteAppointment } = await import('../js/services/appointments.js');
+    const name = `ganah-test-${crypto.randomUUID()}`;
+    const adapter = await initData({ name });
+    try {
+      const item = async (n, qty) => { const i = await inv.createItem({ name: n, unit: 'piece' }); await inv.adjustStock({ itemId: i.id, delta: qty, reason: 'جرد' }); return i.id; };
+      const cup = await item('كوباية اختبار', 40), wrap = await item('رول اختبار', 1), stopped = await item('صنف موقوف', 5);
+      const qty = async (id) => (await repos.inventoryItems.get(id)).qty;
+      const patient = await repos.patients.create({ name: 'مريض زيارة', fileNo: 'G-88887', searchText: '' });
+      const visit = () => repos.appointments.create({ patientId: patient.id, patientName: patient.name, date: '2026-12-30', startMin: 600, duration: 30, status: 'in_chair', statusHistory: [] });
+
+      const v0 = await visit();
+      await setAppointmentStatus(v0.id, 'done');
+      assert.equal(await qty(cup), 40, 'nothing is deducted before the list is filled');
+
+      await inv.saveVisitSupplies([{ itemId: cup, qty: 1 }, { itemId: wrap, qty: 0.004 }, { itemId: stopped, qty: 1 }, { itemId: '', qty: 1 }]);
+      await inv.updateItem(stopped, { active: false });
+      const v = await visit();
+      await setAppointmentStatus(v.id, 'done');
+      assert.deepEqual([await qty(cup), await qty(wrap), await qty(stopped)], [39, 0.996, 5]);
+      await inv.consumeForVisit(v);
+      assert.equal(await qty(cup), 39, 'a second call takes nothing');
+      const ids = (await inv.movementsFor(cup)).filter((m) => m.type === 'consume').map((m) => m.id);
+      assert.deepEqual(ids, [`visit:${v.id}:0:${cup}:0`], 'same id on every device');
+
+      await setAppointmentStatus(v.id, 'in_chair');
+      assert.deepEqual([await qty(cup), await qty(wrap)], [40, 1], 'undo returns everything');
+      await setAppointmentStatus(v.id, 'done');
+      assert.equal(await qty(cup), 39, 'finished again → deducted again');
+      await deleteAppointment(v.id);
+      assert.equal(await qty(cup), 40, 'deleting a finished visit returns its supplies');
+
+      const cancelled = await visit();
+      await setAppointmentStatus(cancelled.id, 'cancelled');
+      assert.equal(await qty(cup), 40);
+      let err = null;
+      try { await inv.saveVisitSupplies([{ itemId: cup, qty: 1 }, { itemId: cup, qty: 2 }]); } catch (e) { err = e; }
+      assert.ok(err, 'a repeated item is refused');
+    } finally { adapter.close?.(); await deleteDatabase(name).catch(() => {}); }
+  });
+
   test('receive → FEFO consumption on done (edited qty) → return on undo; recurring & lab expenses', async () => {
     const { initData, repos } = await import('../js/data/index.js');
     const { deleteDatabase } = await import('../js/data/idb.js');

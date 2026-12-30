@@ -8,6 +8,7 @@
  *
  * Registers a treatment done-handler: completing a treatment item deducts its procedure's
  * recipe (quantities confirmed/edited by the user); moving it back returns the materials.
+ * Finishing a visit deducts the clinic's «visit supplies» (gloves, mask, cup…) once per visit.
  */
 import { repos } from '../data/index.js';
 import { currentUser } from '../core/session.js';
@@ -159,18 +160,19 @@ export async function receiveStock(input) {
   return recomputeItem(item.id);
 }
 
-/** Takes qty out FEFO; returns the movements created. */
-async function takeOut(item, qty, data) {
+/** Takes qty out FEFO; returns the movements created. idBase gives them predictable ids. */
+async function takeOut(item, qty, { idBase, ...rest }) {
   let left = round3(qty);
   const created = [];
+  const withId = () => (idBase ? { ...rest, id: `${idBase}:${created.length}` } : rest);
   for (const b of await batchesFor(item.id)) {
     if (left <= 0) break;
     const take = round3(Math.min(b.qty, left));
     await repos.stockBatches.update(b.id, { qty: round3(b.qty - take) });
-    created.push(await movement(item, { ...data, qty: -take, unitCost: b.unitCost, batchId: b.id }));
+    created.push(await movement(item, { ...withId(), qty: -take, unitCost: b.unitCost, batchId: b.id }));
     left = round3(left - take);
   }
-  if (left > 0) created.push(await movement(item, { ...data, qty: -left, unitCost: item.costPerUnit, batchId: null }));
+  if (left > 0) created.push(await movement(item, { ...withId(), qty: -left, unitCost: item.costPerUnit, batchId: null }));
   return created;
 }
 
@@ -224,8 +226,8 @@ export async function stockPreview(treatmentItem) {
   return out;
 }
 
-/** Deducts the given lines for a completed treatment item. */
-export async function consumeForTreatment(treatmentItem, lines) {
+/** Deducts the given lines for a completed treatment item (or a visit, see below). */
+export async function consumeForTreatment(treatmentItem, lines, { idBase } = {}) {
   const patient = await repos.patients.get(treatmentItem.patientId, { includeDeleted: true });
   for (const l of lines) {
     if (!(l.qty > 0)) continue;
@@ -234,13 +236,14 @@ export async function consumeForTreatment(treatmentItem, lines) {
     await takeOut(item, l.qty, {
       type: 'consume', treatmentItemId: treatmentItem.id, procedureName: treatmentItem.procedureName,
       patientId: treatmentItem.patientId, patientName: patient?.name ?? '',
+      ...(idBase ? { idBase: `${idBase}:${item.id}` } : {}),
     });
     await recomputeItem(item.id);
   }
 }
 
 /** Reverses every consumption of a treatment item back into the same batches. */
-export async function returnForTreatment(treatmentItem) {
+export async function returnForTreatment(treatmentItem, reason = 'إرجاع البند من «تم»') {
   const moves = (await repos.stockMovements.findBy('treatmentItemId', treatmentItem.id)).filter((m) => m.type === 'consume' && !m.returned);
   const touched = new Set();
   for (const m of moves) {
@@ -250,7 +253,7 @@ export async function returnForTreatment(treatmentItem) {
       const b = await repos.stockBatches.get(m.batchId);
       if (b) await repos.stockBatches.update(b.id, { qty: round3(b.qty - m.qty) });
     }
-    await movement(item, { type: 'return', qty: -m.qty, unitCost: m.unitCost, batchId: m.batchId, treatmentItemId: treatmentItem.id, procedureName: treatmentItem.procedureName, patientId: m.patientId, patientName: m.patientName, reason: 'إرجاع البند من «تم»' });
+    await movement(item, { type: 'return', qty: -m.qty, unitCost: m.unitCost, batchId: m.batchId, treatmentItemId: treatmentItem.id, procedureName: treatmentItem.procedureName, patientId: m.patientId, patientName: m.patientName, reason, id: `${m.id}:back` });
     await repos.stockMovements.update(m.id, { returned: true });
     touched.add(m.itemId);
   }
@@ -272,6 +275,48 @@ registerDoneHandler({
   },
   async onUndone(item) { await returnForTreatment(item); },
 });
+
+/* ---------- Visit supplies ---------- */
+
+/** What every finished visit uses up: [{ itemId, qty }]. Empty until the clinic fills it in. */
+export async function visitSupplies() {
+  const saved = await repos.settings.get('visitSupplies', {});
+  return Array.isArray(saved?.lines) ? saved.lines : [];
+}
+
+export async function saveVisitSupplies(input) {
+  const lines = [];
+  for (const l of input) {
+    const qty = round3(Number(l.qty));
+    if (!l.itemId) continue;
+    if (!(qty > 0)) throw new InventoryError('أدخل كمية صحيحة');
+    if (lines.some((x) => x.itemId === l.itemId)) throw new InventoryError('الصنف مكرر في القائمة');
+    lines.push({ itemId: l.itemId, qty });
+  }
+  await repos.settings.set('visitSupplies', { lines });
+  return lines;
+}
+
+/** Visits share the treatmentItemId index of the movements, under their own key. */
+const visitAsItem = (appt) => ({ id: `visit:${appt.id}`, patientId: appt.patientId, procedureName: 'زيارة' });
+
+/**
+ * Deducts the visit supplies once per finished visit. The movement ids are the same on every
+ * device, so a visit finished on two devices while offline is still one deduction after sync.
+ */
+export async function consumeForVisit(appt) {
+  const visit = visitAsItem(appt);
+  const lines = await visitSupplies();
+  if (!lines.length) return;
+  const before = (await repos.stockMovements.findBy('treatmentItemId', visit.id)).filter((m) => m.type === 'consume');
+  if (before.some((m) => !m.returned)) return;
+  const active = [];
+  for (const l of lines) if ((await repos.inventoryItems.get(l.itemId))?.active !== false) active.push(l);
+  await consumeForTreatment(visit, active, { idBase: `${visit.id}:${before.length}` });
+}
+
+/** The visit was reopened or removed: its supplies go back. */
+export const returnForVisit = (appt) => returnForTreatment(visitAsItem(appt), 'رجوع حالة الزيارة');
 
 /* ---------- Alerts & shopping list ---------- */
 
